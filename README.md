@@ -1,4 +1,4 @@
-# Cuentas Claras
+# Quién Puso
 
 Dividí los gastos de la juntada sin hacer cuentas: quién pagó, cuánto le toca a cada uno y quién le transfiere a quién.
 

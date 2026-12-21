@@ -1,6 +1,6 @@
-// Cuentas Claras: guarda la app para que abra sin conexión.
+// Quién Puso: guarda la app para que abra sin conexión.
 // Los datos de las juntadas los guarda Firebase en el celular; acá solo se guarda la app.
-const CACHE = 'cc-app-v1';
+const CACHE = 'cc-app-v2';
 const APP = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

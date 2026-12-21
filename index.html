@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cuentas Claras</title>
-<meta name="description" content="Dividí los gastos de la juntada sin hacer cuentas: quién pagó, cuánto le toca a cada uno y quién le transfiere a quién.">
+<title>Quién Puso</title>
+<meta name="description" content="Cargá, dividí y a otra cosa. Los gastos de la juntada sin hacer cuentas: quién pagó, cuánto le toca a cada uno y quién le transfiere a quién.">
 <meta name="theme-color" content="#1E3A8A">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;700&family=Rubik:wght@800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#F8FAFC,#0a1430);--band:light-dark(#1E3A8A,#152c6b);--panel:light-dark(#fff,#111f47);--ink:light-dark(#0f1b3d,#e8ecf6);--mute:light-dark(#5a6680,#9aa6c2);--line:light-dark(#e2e8f0,#23356a);--acc:light-dark(#1E3A8A,#5b8def);--pos:light-dark(#059669,#34d399);--neg:light-dark(#e0533f,#F97362);--mint:#10B981}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -21,6 +21,8 @@ header{background:var(--band);color:#fff;padding:22px 16px 70px}
 .wrap{max-width:1100px;margin:0 auto}
 header .wrap{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 header h1{font-size:clamp(28px,5vw,42px)}
+header .brand{display:flex;align-items:center;gap:.28em;font-family:Rubik,"Red Hat Display",sans-serif;font-weight:800;letter-spacing:-.03em}
+.brand svg{height:1.25em;width:auto;flex:none}
 header p{margin:4px 0 0;color:#c7d4f5}
 main{margin-top:-50px;padding:0 16px 40px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
@@ -106,8 +108,8 @@ dialog::backdrop{background:rgba(5,10,30,.55)}
 <header>
   <div class="wrap">
     <div>
-      <h1>Cuentas Claras</h1>
-      <p>Dividí los gastos de la juntada sin hacer cuentas.</p>
+      <h1 class="brand"><svg viewBox="52 18 124 204" aria-hidden="true"><path d="M66 84C66 52 88 34 114 34S162 54 162 82C162 116 116 116 116 148" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round"/><circle cx="116" cy="194" r="25" fill="#F97362"/><path d="M105 194l8 9 15-17" fill="none" stroke="#1E3A8A" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>Quién Puso</h1>
+      <p>Cargá, dividí y a otra cosa.</p>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="installBtn" hidden style="background:transparent;color:#fff;border-color:rgba(255,255,255,.5)">Instalar app</button><button id="newMeet">+ Nueva juntada</button></div>
   </div>
@@ -349,7 +351,7 @@ function renderSaldos(){
       ${e.items.length>1&&Math.abs(e.net)>0.009?`<div style="margin-top:4px">Sumando todo, ${e.net>0?esc(e.name)+' te transfiere':'le transferís'} una sola vez ${fmt(Math.abs(e.net))}.</div>`:''}
       ${e.net<-0.009&&e.alias?`<div style="margin-top:4px">Alias de ${esc(e.name)}: <b>${esc(e.alias)}</b> <button data-copytext="${esc(e.alias)}">Copiar</button></div>`:''}</div>
       <div class="trb">${e.net>0.009?`<button data-askfriend="${esc(e.key)}">Pedir por WhatsApp</button>`:''}<button class="done" data-settlefriend="${esc(e.key)}">Marcar todo como pagado</button></div>
-    </div>`).join('')||`<p class="empty">${noMe.length?'Todavía no sabemos quién sos en tus juntadas.':'No tenés nada pendiente con nadie. ¡Cuentas claras! 🙌'}</p>`}
+    </div>`).join('')||`<p class="empty">${noMe.length?'Todavía no sabemos quién sos en tus juntadas.':'No tenés nada pendiente con nadie. ¡Estás a mano! 🙌'}</p>`}
     ${noMe.length?`<p class="note">En ${noMe.length===1?'esta juntada':'estas juntadas'} no elegiste quién sos, así que no entran en la cuenta: ${noMe.map(m=>`<button class="ghost" style="min-height:32px;padding:0 4px;color:var(--acc)" data-openj="${esc(m.id)}">${esc(m.name)}</button>`).join(', ')}. Abrila y elegí tu nombre en "¿Quién sos?", abajo de todo.</p>`:''}
     <p class="note">A la misma persona la reconocemos por el nombre en cada juntada.</p>
     <button data-act="view" style="margin-top:6px">← Volver a las juntadas</button></div>`;
@@ -511,20 +513,20 @@ document.addEventListener('click',e=>{
     return ask({title:'Cotizaciones',ok:'Guardar',html:`<p class="sub">Cuántos pesos vale cada moneda en esta juntada. Se recalculan todos los gastos en esa moneda.</p>${used.map(c=>`<label for="rt-${c}" style="margin-top:10px">1 ${esc(c)} = $</label><input id="rt-${c}" name="${c}" inputmode="decimal" value="${(m.rates||{})[c]?esc(fmt(m.rates[c]).slice(2)):''}">`).join('')}`},fd=>{
       const nr={...(m.rates||{})},ch=[];for(const c of used){const v=parseNum(fd.get(c)||'');if(v>0&&v!==nr[c]){nr[c]=Math.round(v*10000)/10000;ch.push(c+' '+fmt(nr[c]))}}
       if(ch.length)save({...m,rates:nr},'modificación','Cambió la cotización: '+ch.join(', '))})}
-  if(t.dataset.act==='finish'){const n=compute(m).tr.filter(y=>!(m.settled||[]).includes(y.key)).length;return ask({title:'¿Finalizar "'+m.name+'"?',ok:'Finalizar',html:`<p class="sub">${n?'Confirmá que ya se hicieron las '+n+' transferencias. ':''}La juntada pasa a Juntadas anteriores y queda solo para ver. Podés reabrirla cuando quieras.</p>`},()=>{save({...m,closed:Date.now()},'modificación','Finalizó la juntada');toast('¡Cuentas claras! La encontrás en Juntadas anteriores')})}
+  if(t.dataset.act==='finish'){const n=compute(m).tr.filter(y=>!(m.settled||[]).includes(y.key)).length;return ask({title:'¿Finalizar "'+m.name+'"?',ok:'Finalizar',html:`<p class="sub">${n?'Confirmá que ya se hicieron las '+n+' transferencias. ':''}La juntada pasa a Juntadas anteriores y queda solo para ver. Podés reabrirla cuando quieras.</p>`},()=>{save({...m,closed:Date.now()},'modificación','Finalizó la juntada');toast('¡Quedaron a mano! La encontrás en Juntadas anteriores')})}
   if(t.dataset.act==='reopen')return ask({title:'¿Reabrir "'+m.name+'"?',ok:'Reabrir',html:'<p class="sub">Vuelve a las juntadas activas y se puede editar de nuevo.</p>'},()=>{view='active';cur=m.id;save({...m,closed:null},'modificación','Reabrió la juntada')});
   if(t.dataset.act==='copy'||t.dataset.act==='sharesum'){
     const r=compute(m);
     const nm=Object.fromEntries(m.members.map(p=>[p.id,p.name]));
     const gastos=m.expenses.map(x=>`• ${catInfo(catOf(x))[1]} ${nm[x.payer]||'—'} pagó ${xAmt(m,x)}${x.desc?' ('+x.desc+')':''} · ${amongText(m,x)}`).join('\n');
     const pagos=(m.payments||[]).map(y=>`• ${nm[y.from]||'—'} → ${nm[y.to]||'—'}: ${fmt(y.amount)} ✅`).join('\n');
-    const txt=`*${m.name}*${m.date?' ('+fdate(m.date)+')':''}\nTotal: ${fmt(r.total)} · ${m.members.length} personas\nIntegrantes: ${m.members.map(p=>p.name).join(', ')}\n\n*Gastos:*\n${gastos}\n\n*Transferencias${pagos?' pendientes':''}:*\n`+(r.tr.map(x=>{const al=m.members.find(p=>p.id===x.toId)?.alias;const pd=(m.settled||[]).includes(x.key);return `• ${x.from} → ${x.to}: ${fmt(x.amount)}${al?' (alias: '+al+')':''}${pd?' ✅ pagado':''}`}).join('\n')||'¡Ninguna, están todos a mano!')+(pagos?'\n\n*Pagos hechos:*\n'+pagos:'')+'\n\nHecho con Cuentas Claras 💸';
+    const txt=`*${m.name}*${m.date?' ('+fdate(m.date)+')':''}\nTotal: ${fmt(r.total)} · ${m.members.length} personas\nIntegrantes: ${m.members.map(p=>p.name).join(', ')}\n\n*Gastos:*\n${gastos}\n\n*Transferencias${pagos?' pendientes':''}:*\n`+(r.tr.map(x=>{const al=m.members.find(p=>p.id===x.toId)?.alias;const pd=(m.settled||[]).includes(x.key);return `• ${x.from} → ${x.to}: ${fmt(x.amount)}${al?' (alias: '+al+')':''}${pd?' ✅ pagado':''}`}).join('\n')||'¡Ninguna, están todos a mano!')+(pagos?'\n\n*Pagos hechos:*\n'+pagos:'')+'\n\nHecho con Quién Puso 💸';
     if(t.dataset.act==='sharesum')return share(txt);
     navigator.clipboard.writeText(txt).then(()=>toast('Resumen copiado'),()=>toast('No se pudo copiar'));return;
   }
   if(t.dataset.act==='invite'){const link=invLink(m.id);
     return ask({title:'Invitar a "'+m.name+'"',ok:'Listo',html:`<p class="sub">Mandá este link a los amigos de la juntada. Al abrirlo ven directo esta juntada y pueden cargar sus gastos.</p><input readonly value="${esc(link)}" onfocus="this.select()"><div class="row" style="margin-top:10px"><button type="button" data-copyinv="link">Copiar link</button><button type="button" data-copyinv="msg">Copiar invitación</button><button type="button" data-copyinv="share">Compartir por WhatsApp</button></div><p class="note">No necesitan cuenta ni instalar nada. Cualquiera que tenga este link puede ver y editar esta juntada, así que mandalo solo al grupo.</p>`},()=>{})}
-  if(t.dataset.copyinv){const link=invLink(m.id);const txt=t.dataset.copyinv==='link'?link:`¡Hola! Armé "${m.name}"${m.date?' ('+fdate(m.date)+')':''} en Cuentas Claras para dividir los gastos.\nEntrá, cargá lo que pagaste y mirá cuánto te toca 👇\n${link}`;if(t.dataset.copyinv==='share')return share(txt);navigator.clipboard.writeText(txt).then(()=>toast(t.dataset.copyinv==='link'?'Link copiado':'Invitación copiada'),()=>toast('No se pudo copiar'));return}
+  if(t.dataset.copyinv){const link=invLink(m.id);const txt=t.dataset.copyinv==='link'?link:`¡Hola! Armé "${m.name}"${m.date?' ('+fdate(m.date)+')':''} en Quién Puso para dividir los gastos.\nEntrá, cargá lo que pagaste y mirá cuánto te toca 👇\n${link}`;if(t.dataset.copyinv==='share')return share(txt);navigator.clipboard.writeText(txt).then(()=>toast(t.dataset.copyinv==='link'?'Link copiado':'Invitación copiada'),()=>toast('No se pudo copiar'));return}
   if(t.dataset.paytr){const k=t.dataset.paytr,tt=compute(m).tr.find(y=>y.key===k);
     if((m.settled||[]).includes(k))return save({...m,settled:m.settled.filter(x=>x!==k)},'modificación','Desmarcó como pagada la transferencia '+(tt?tt.from+' → '+tt.to+' '+fmt(tt.amount):''));   // marcas viejas
     if(!tt)return;
@@ -610,7 +612,7 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e;$('ins
 addEventListener('appinstalled',()=>{$('installBtn').hidden=true;toast('¡Listo! Ya la tenés como app')});
 document.addEventListener('click',e=>{if(e.target.id!=='installBtn')return;
   if(installEv){installEv.prompt();installEv.userChoice.finally(()=>{installEv=null;$('installBtn').hidden=true});return}
-  ask({title:'Instalar Cuentas Claras',ok:'Entendido',cancel:false,html:'<p class="sub">En iPhone: tocá el botón Compartir de Safari y elegí <b>Agregar a pantalla de inicio</b>.<br>En Android: abrí el menú ⋮ de Chrome y elegí <b>Instalar app</b>.</p>'},()=>{})});
+  ask({title:'Instalar Quién Puso',ok:'Entendido',cancel:false,html:'<p class="sub">En iPhone: tocá el botón Compartir de Safari y elegí <b>Agregar a pantalla de inicio</b>.<br>En Android: abrí el menú ⋮ de Chrome y elegí <b>Instalar app</b>.</p>'},()=>{})});
 // En iPhone no hay aviso automático: mostramos el botón con instrucciones si no está instalada.
 if(/iphone|ipad/i.test(navigator.userAgent)&&!navigator.standalone)$('installBtn').hidden=false;
 
