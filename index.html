@@ -92,6 +92,9 @@ dialog::backdrop{background:rgba(5,10,30,.55)}
 .toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .pos{color:var(--pos)}.neg{color:var(--neg)}
+.log li{align-items:flex-start;font-size:15px}
+.lg{flex:0 0 auto;font-size:12px;font-weight:700;text-transform:capitalize;border:1px solid currentColor;border-radius:99px;padding:1px 8px;margin-top:2px;color:var(--mute)}
+.lg.pos{color:var(--pos)}.lg.neg{color:var(--neg)}
 </style>
 </head>
 <body>
@@ -122,6 +125,8 @@ const parseNum=s=>{s=String(s).trim().replace(/\s|\$/g,'');if(/,\d{1,2}$/.test(s
 let meets={};      // id -> meeting
 let cur=null;
 let view='active';
+let logN=15;
+const fts=t=>{const d=new Date(t);return d.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})};
 let focus=null; // juntada abierta desde un link de invitación
 const invLink=id=>location.origin+location.pathname+'#j-'+id;
 const readHash=()=>{const h=/^#j-([a-z0-9]+)$/i.exec(location.hash);focus=h?h[1]:null};
@@ -147,7 +152,10 @@ function watch(id){
     if(!dlg&&!(ae&&['memName','memAlias','expAmt','expDesc'].includes(ae.id)))render();
   },err=>{console.error(err);toast('No se pudo leer una juntada')});
 }
-async function save(m){
+const yoKey=id=>'cc-yo-'+id;
+function whoAmI(m){try{const id=localStorage.getItem(yoKey(m.id));return m.members.find(p=>p.id===id)?.name||''}catch(e){return ''}}
+async function save(m,a,msg){
+  if(a){m={...m,log:[...(m.log||[]),{t:Date.now(),who:whoAmI(m)||'Alguien',a,msg}].slice(-300)}}
   m.updated=Date.now();meets[m.id]=m;
   if(!mine.includes(m.id))mine.push(m.id);
   saveLocal();render();
@@ -255,6 +263,11 @@ function render(){
         ${r.net.map(n=>{const w=Math.abs(n.net)/maxAbs*50;const pos=n.net>=0;
           return `<div class="bal"><div><b>${esc(n.name)}</b><div class="sub">pagó ${fmt(n.paid)}</div></div><div class="bar"><i style="${pos?'left:50%':'right:50%'};width:${w}%;background:${pos?'var(--pos)':'var(--neg)'}"></i></div><div class="amt ${pos?'pos':'neg'}" style="text-align:right">${n.net>0?'+':''}${fmt(n.net)}<div class="sub" style="font-weight:400">${n.net>0.009?'le deben':n.net<-0.009?'tiene que poner':'a mano'}</div></div></div>`}).join('')||'<p class="empty">Sin integrantes.</p>'}
       </div>
+      <div class="panel">
+        <h2>Historial de cambios</h2>
+        ${m.members.length&&!ro?`<div class="row" style="margin-bottom:8px"><div><label for="yo">¿Quién sos? (para el historial)</label><select id="yo"><option value="">Elegí tu nombre</option>${m.members.map(p=>`<option value="${esc(p.id)}"${(()=>{try{return localStorage.getItem(yoKey(m.id))===p.id}catch(e){return false}})()?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div></div>`:''}
+        ${(m.log||[]).length?`<ul class="list log">${(m.log||[]).slice().reverse().slice(0,logN).map(l=>`<li><span class="lg ${l.a==='alta'?'pos':l.a==='eliminación'?'neg':''}">${esc(l.a)}</span><div class="grow">${esc(l.msg)}<div class="sub">${esc(l.who)} · ${esc(fts(l.t))}</div></div></li>`).join('')}</ul>${m.log.length>logN?'<button class="ghost" data-act="more">Ver más</button>':''}`:'<p class="empty">Todavía no hay cambios registrados.</p>'}
+      </div>
     </div>
   </div>`;
   const f=$('memName');if(render.focusMem){f.focus();render.focusMem=false}
@@ -273,7 +286,7 @@ function newMeeting(){
   ask({title:'Nueva juntada',ok:'Crear',html:`<label for="nm">Nombre de la juntada</label><input id="nm" name="name" required placeholder="Ej: Asado del sábado"><label for="nd" style="margin-top:10px">Fecha</label><input id="nd" name="date" type="date" value="${today()}">`},fd=>{
     const name=String(fd.get('name')||'').trim();if(!name)return;
     const m={id:uid(),name,date:fd.get('date')||'',members:[],expenses:[],created:Date.now()};
-    cur=m.id;render.focusMem=true;save(m);
+    cur=m.id;render.focusMem=true;save(m,'alta','Creó la juntada "'+name+'"');
   });
 }
 
@@ -284,13 +297,14 @@ document.addEventListener('click',e=>{
   if(t.dataset.tab){cur=t.dataset.tab;render();return}
   if(t.dataset.open){cur=t.dataset.open;render();scrollTo(0,0);return}
   if(t.dataset.act==='list'){cur=null;render();return}
+  if(t.dataset.act==='more'){logN+=30;render();return}
   if(t.dataset.act==='all'){const id=focus;history.replaceState(null,'',location.pathname+location.search);focus=null;view=meets[id]?.closed?'past':'active';cur=id;render();return}
   if(t.dataset.act==='view'){view=view==='past'?'active':'past';cur=null;render();return}
   const m=meets[cur];if(!m)return;
-  if(t.dataset.act==='rename')return ask({title:'Editar juntada',ok:'Guardar',html:`<label for="rn">Nombre</label><input id="rn" name="name" required value="${esc(m.name)}"><label for="rd" style="margin-top:10px">Fecha</label><input id="rd" name="date" type="date" value="${esc(m.date||'')}">`},fd=>{const n=String(fd.get('name')||'').trim();if(n)save({...m,name:n,date:fd.get('date')||''})});
+  if(t.dataset.act==='rename')return ask({title:'Editar juntada',ok:'Guardar',html:`<label for="rn">Nombre</label><input id="rn" name="name" required value="${esc(m.name)}"><label for="rd" style="margin-top:10px">Fecha</label><input id="rd" name="date" type="date" value="${esc(m.date||'')}">`},fd=>{const n=String(fd.get('name')||'').trim(),dt=fd.get('date')||'';if(!n)return;const ch=[];if(n!==m.name)ch.push('nombre "'+m.name+'" → "'+n+'"');if(dt!==(m.date||''))ch.push('fecha '+(fdate(m.date)||'sin fecha')+' → '+(fdate(dt)||'sin fecha'));if(ch.length)save({...m,name:n,date:dt},'modificación','Cambió '+ch.join(' y '))});
   if(t.dataset.act==='del')return ask({title:'¿Borrar "'+m.name+'"?',ok:'Borrar',danger:1,html:'<p class="sub">Se borran los amigos y todos los gastos de esta juntada.</p>'},()=>remove(m.id));
-  if(t.dataset.act==='finish'){const n=compute(m).tr.length;return ask({title:'¿Finalizar "'+m.name+'"?',ok:'Finalizar',html:`<p class="sub">${n?'Confirmá que ya se hicieron las '+n+' transferencias. ':''}La juntada pasa a Juntadas anteriores y queda solo para ver. Podés reabrirla cuando quieras.</p>`},()=>{save({...m,closed:Date.now()});toast('¡Cuentas claras! La encontrás en Juntadas anteriores')})}
-  if(t.dataset.act==='reopen')return ask({title:'¿Reabrir "'+m.name+'"?',ok:'Reabrir',html:'<p class="sub">Vuelve a las juntadas activas y se puede editar de nuevo.</p>'},()=>{view='active';cur=m.id;save({...m,closed:null})});
+  if(t.dataset.act==='finish'){const n=compute(m).tr.length;return ask({title:'¿Finalizar "'+m.name+'"?',ok:'Finalizar',html:`<p class="sub">${n?'Confirmá que ya se hicieron las '+n+' transferencias. ':''}La juntada pasa a Juntadas anteriores y queda solo para ver. Podés reabrirla cuando quieras.</p>`},()=>{save({...m,closed:Date.now()},'modificación','Finalizó la juntada');toast('¡Cuentas claras! La encontrás en Juntadas anteriores')})}
+  if(t.dataset.act==='reopen')return ask({title:'¿Reabrir "'+m.name+'"?',ok:'Reabrir',html:'<p class="sub">Vuelve a las juntadas activas y se puede editar de nuevo.</p>'},()=>{view='active';cur=m.id;save({...m,closed:null},'modificación','Reabrió la juntada')});
   if(t.dataset.act==='copy'){
     const r=compute(m);
     const nm=Object.fromEntries(m.members.map(p=>[p.id,p.name]));
@@ -301,13 +315,13 @@ document.addEventListener('click',e=>{
   if(t.dataset.act==='invite'){const link=invLink(m.id);
     return ask({title:'Invitar a "'+m.name+'"',ok:'Listo',html:`<p class="sub">Mandá este link a los amigos de la juntada. Al abrirlo ven directo esta juntada y pueden cargar sus gastos.</p><input readonly value="${esc(link)}" onfocus="this.select()"><div class="row" style="margin-top:10px"><button type="button" data-copyinv="link">Copiar link</button><button type="button" data-copyinv="msg">Copiar invitación para WhatsApp</button></div><p class="note">No necesitan cuenta ni instalar nada. Cualquiera que tenga este link puede ver y editar esta juntada, así que mandalo solo al grupo.</p>`},()=>{})}
   if(t.dataset.copyinv){const link=invLink(m.id);const txt=t.dataset.copyinv==='link'?link:`¡Hola! Armé "${m.name}"${m.date?' ('+fdate(m.date)+')':''} en Cuentas Claras para dividir los gastos.\nEntrá, cargá lo que pagaste y mirá cuánto te toca 👇\n${link}`;navigator.clipboard.writeText(txt).then(()=>toast(t.dataset.copyinv==='link'?'Link copiado':'Invitación copiada'),()=>toast('No se pudo copiar'));return}
-  if(t.dataset.paytr){const k=t.dataset.paytr,st=(m.settled||[]).filter(x=>compute(m).tr.some(y=>y.key===x));return save({...m,settled:st.includes(k)?st.filter(x=>x!==k):[...st,k]})}
+  if(t.dataset.paytr){const k=t.dataset.paytr,st=(m.settled||[]).filter(x=>compute(m).tr.some(y=>y.key===x));const tt=compute(m).tr.find(y=>y.key===k);return save({...m,settled:st.includes(k)?st.filter(x=>x!==k):[...st,k]},'modificación',(st.includes(k)?'Desmarcó como pagada':'Marcó como pagada')+' la transferencia '+(tt?tt.from+' → '+tt.to+' '+fmt(tt.amount):''))}
   if(t.dataset.copyAlias){const p=m.members.find(x=>x.id===t.dataset.copyAlias);if(p?.alias)navigator.clipboard.writeText(p.alias).then(()=>toast('Alias copiado'),()=>toast('No se pudo copiar'));return}
   if(t.dataset.editmem){const p=m.members.find(x=>x.id===t.dataset.editmem);if(!p)return;
     return ask({title:'Editar integrante',ok:'Guardar',html:`<label for="em">Nombre</label><input id="em" name="name" required value="${esc(p.name)}"><label for="ea" style="margin-top:10px">Alias o CBU</label><input id="ea" name="alias" value="${esc(p.alias||'')}" placeholder="Ej: juan.mp">`},fd=>{
       const n=String(fd.get('name')||'').trim();if(!n)return;
       if(m.members.some(x=>x.id!==p.id&&x.name.toLowerCase()===n.toLowerCase()))return toast('Ya hay alguien con ese nombre');
-      save({...m,members:m.members.map(x=>x.id===p.id?{...x,name:n,alias:String(fd.get('alias')||'').trim()}:x)})})}
+      const al=String(fd.get('alias')||'').trim();const ch=[];if(n!==p.name)ch.push('nombre "'+p.name+'" → "'+n+'"');if(al!==(p.alias||''))ch.push('alias "'+(p.alias||'-')+'" → "'+(al||'-')+'"');if(ch.length)save({...m,members:m.members.map(x=>x.id===p.id?{...x,name:n,alias:al}:x)},'modificación','Editó a '+p.name+': '+ch.join(' y '))})}
   if(t.dataset.editexp){const x=m.expenses.find(y=>y.id===t.dataset.editexp);if(!x)return;const inc=x.among&&x.among.length?x.among:m.members.map(p=>p.id);
     return ask({title:'Editar gasto',ok:'Guardar',html:`<label for="xp">Quién pagó</label><select id="xp" name="payer">${m.members.map(p=>`<option value="${esc(p.id)}"${p.id===x.payer?' selected':''}>${esc(p.name)}</option>`).join('')}</select>
       <label for="xa" style="margin-top:10px">Monto</label><input id="xa" name="amount" inputmode="decimal" required value="${esc(String(x.amount).replace('.',','))}">
@@ -315,13 +329,13 @@ document.addEventListener('click',e=>{
       <label style="margin-top:10px">Se divide entre</label><div class="among">${m.members.map(p=>`<label><input type="checkbox" name="among" value="${esc(p.id)}"${inc.includes(p.id)?' checked':''}>${esc(p.name)}</label>`).join('')}</div>`},fd=>{
       const a=parseNum(fd.get('amount'));if(!(a>0))return toast('Poné un monto válido');
       const am=fd.getAll('among').map(String);if(!am.length)return toast('Elegí al menos una persona');
-      save({...m,expenses:m.expenses.map(y=>y.id===x.id?{...y,payer:String(fd.get('payer')),amount:Math.round(a*100)/100,desc:String(fd.get('desc')||'').trim(),among:am.length===m.members.length?[]:am}:y)})})}
+      const nx={...x,payer:String(fd.get('payer')),amount:Math.round(a*100)/100,desc:String(fd.get('desc')||'').trim(),among:am.length===m.members.length?[]:am};const nm=id=>m.members.find(p=>p.id===id)?.name||'—';const ch=[];if(nx.payer!==x.payer)ch.push('pagó '+nm(x.payer)+' → '+nm(nx.payer));if(nx.amount!==x.amount)ch.push('monto '+fmt(x.amount)+' → '+fmt(nx.amount));if(nx.desc!==(x.desc||''))ch.push('concepto "'+(x.desc||'-')+'" → "'+(nx.desc||'-')+'"');if(JSON.stringify(nx.among)!==JSON.stringify(x.among||[]))ch.push('cambió entre quiénes se divide');if(ch.length)save({...m,expenses:m.expenses.map(y=>y.id===x.id?nx:y)},'modificación','Editó el gasto '+(x.desc?'"'+x.desc+'" ':'')+'de '+nm(x.payer)+': '+ch.join(', '))})}
   if(t.dataset.delmem){
     const id=t.dataset.delmem;const p=m.members.find(x=>x.id===id);
     if(m.expenses.some(x=>x.payer===id))return ask({title:'No se puede quitar a '+p.name,ok:'Entendido',html:'<p class="sub">Tiene gastos cargados. Borrá primero sus gastos.</p>'},()=>{});
-    return save({...m,members:m.members.filter(x=>x.id!==id),expenses:m.expenses.map(x=>({...x,among:(x.among||[]).filter(a=>a!==id)}))});
+    return save({...m,members:m.members.filter(x=>x.id!==id),expenses:m.expenses.map(x=>({...x,among:(x.among||[]).filter(a=>a!==id)}))},'eliminación','Quitó a '+p.name);
   }
-  if(t.dataset.delexp){const x=m.expenses.find(x=>x.id===t.dataset.delexp);return ask({title:'¿Borrar este gasto?',ok:'Borrar',danger:1,html:`<p class="sub">${fmt(x.amount)}${x.desc?' · '+esc(x.desc):''}</p>`},()=>save({...m,expenses:m.expenses.filter(y=>y.id!==x.id)}))}
+  if(t.dataset.delexp){const x=m.expenses.find(x=>x.id===t.dataset.delexp);return ask({title:'¿Borrar este gasto?',ok:'Borrar',danger:1,html:`<p class="sub">${fmt(x.amount)}${x.desc?' · '+esc(x.desc):''}</p>`},()=>save({...m,expenses:m.expenses.filter(y=>y.id!==x.id)},'eliminación','Borró el gasto de '+(m.members.find(p=>p.id===x.payer)?.name||'—')+' por '+fmt(x.amount)+(x.desc?' ("'+x.desc+'")':'')))}
 });
 document.addEventListener('submit',e=>{
   if(e.target.id==='dlgForm')return;
@@ -330,7 +344,7 @@ document.addEventListener('submit',e=>{
     const n=$('memName').value.trim();if(!n)return;
     if(m.members.some(p=>p.name.toLowerCase()===n.toLowerCase()))return toast('Ya está en la lista');
     const id=uid();
-    const al=($('memAlias')?.value||'').trim();render.focusMem=true;save({...m,members:[...m.members,al?{id,name:n,alias:al}:{id,name:n}],expenses:m.expenses.map(x=>x.among&&x.among.length?x:x)});
+    const al=($('memAlias')?.value||'').trim();render.focusMem=true;save({...m,members:[...m.members,al?{id,name:n,alias:al}:{id,name:n}],expenses:m.expenses.map(x=>x.among&&x.among.length?x:x)},'alta','Sumó a '+n+(al?' (alias '+al+')':''));
   }
   if(e.target.id==='addExp'){
     const a=parseNum($('expAmt').value);if(!(a>0))return toast('Poné un monto válido');
@@ -338,10 +352,11 @@ document.addEventListener('submit',e=>{
     if(!among.length)return toast('Elegí al menos una persona');
     const all=among.length===m.members.length;
     render.focusAmt=true;render.lastPayer=$('expPayer').value;
-    save({...m,expenses:[...m.expenses,{id:uid(),payer:$('expPayer').value,amount:Math.round(a*100)/100,desc:$('expDesc').value.trim(),among:all?[]:among}]});
+    save({...m,expenses:[...m.expenses,{id:uid(),payer:$('expPayer').value,amount:Math.round(a*100)/100,desc:$('expDesc').value.trim(),among:all?[]:among}]},'alta','Cargó un gasto de '+(m.members.find(p=>p.id===$('expPayer').value)?.name||'—')+' por '+fmt(Math.round(a*100)/100)+($('expDesc').value.trim()?' ("'+$('expDesc').value.trim()+'")':''));
   }
 });
 document.addEventListener('change',e=>{
+  if(e.target.id==='yo'&&cur){try{e.target.value?localStorage.setItem(yoKey(cur),e.target.value):localStorage.removeItem(yoKey(cur))}catch(x){}toast(e.target.value?'Listo, tus cambios quedan con tu nombre':'Ok');return}
   if(e.target.classList.contains('amg')){
     const c=[...document.querySelectorAll('.amg')],on=c.filter(x=>x.checked);
     $('amongLbl').textContent=on.length===c.length?'todos':on.length?on.length+' personas':'nadie';
