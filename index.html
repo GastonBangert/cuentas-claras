@@ -316,6 +316,45 @@ function readExp(f,m){
 // Junta las cotizaciones nuevas en la juntada.
 const withRate=(m,cur,rate)=>cur&&cur!=='ARS'&&rate&&(m.rates||{})[cur]!==rate?{...m,rates:{...(m.rates||{}),[cur]:rate}}:m;
 
+/* ---------- saldo con amigos (todas las juntadas abiertas) ---------- */
+const myIdSet=m=>{try{const id=localStorage.getItem(yoKey(m.id));return m.members.some(p=>p.id===id)?id:null}catch(e){return null}};
+// Quién sos en una juntada: lo que elegiste ahí, o si no, el integrante con tu mismo nombre en otras juntadas.
+function myId(m){const id=myIdSet(m);if(id)return id;
+  const names=new Set(),pids=new Set();for(const o of Object.values(meets)){const y=myIdSet(o);const p=y&&o.members.find(q=>q.id===y);if(p){names.add(p.name.trim().toLowerCase());if(p.pid)pids.add(p.pid)}}
+  const c=m.members.filter(p=>p.pid&&pids.has(p.pid)||names.has(p.name.trim().toLowerCase()));return c.length===1?c[0].id:null}
+function friendBalances(){
+  const per={},noMe=[];let myAlias='';
+  for(const m of Object.values(meets).filter(m=>!m.closed)){
+    const me=myId(m);if(!me){if(m.expenses.length)noMe.push(m);continue}
+    const mine=m.members.find(p=>p.id===me);if(mine.alias)myAlias=mine.alias;
+    for(const t of compute(m).tr){
+      if(t.fromId!==me&&t.toId!==me||(m.settled||[]).includes(t.key))continue;
+      const p=m.members.find(q=>q.id===(t.fromId===me?t.toId:t.fromId));const k=p.name.trim().toLowerCase();   // la misma persona en distintas juntadas: por nombre
+      const e=per[k]=per[k]||{key:k,name:p.name,alias:'',net:0,items:[]};const amt=t.fromId===me?-t.amount:t.amount;   // + = te debe
+      e.net+=amt;if(p.alias)e.alias=p.alias;e.items.push({m,t,amt});
+    }
+  }
+  const list=Object.values(per).map(e=>({...e,net:Math.round(e.net*100)/100})).sort((a,b)=>b.net-a.net);
+  return{list,noMe,myAlias};
+}
+function renderSaldos(){
+  const {list,noMe}=friendBalances(),inF=list.filter(e=>e.net>0).reduce((s,e)=>s+e.net,0),outF=list.filter(e=>e.net<0).reduce((s,e)=>s-e.net,0);
+  const jl=x=>`<button class="ghost" style="min-height:32px;padding:0 4px;color:var(--acc)" data-openj="${esc(x.m.id)}">${esc(x.m.name)}${x.m.date?' ('+esc(fdate(x.m.date).slice(0,5))+')':''}</button>`;
+  return `<div class="panel"><h2>Saldo con amigos</h2>
+    <p class="sub" style="margin-top:-6px">Suma lo que queda pendiente en todas tus juntadas abiertas.</p>
+    ${list.length?`<div class="big"><div>Te deben<b style="color:var(--pos)">${fmt(inF)}</b></div><div>Debés<b style="color:var(--neg)">${fmt(outF)}</b></div></div>`:''}
+    ${list.map(e=>`<div class="tr" style="margin-top:10px">
+      <b>${esc(e.name)}</b><span class="amt" style="font-size:18px;color:${e.net>0.009?'var(--pos)':e.net<-0.009?'var(--neg)':'var(--mute)'}">${e.net>0.009?'te debe '+fmt(e.net):e.net<-0.009?'le debés '+fmt(-e.net):'a mano'}</span>
+      <div class="ali" style="display:block">${e.items.map(x=>`<div>${jl(x)}: ${x.amt>0?'te debe':'le debés'} ${fmt(Math.abs(x.amt))}</div>`).join('')}
+      ${e.items.length>1&&Math.abs(e.net)>0.009?`<div style="margin-top:4px">Sumando todo, ${e.net>0?esc(e.name)+' te transfiere':'le transferís'} una sola vez ${fmt(Math.abs(e.net))}.</div>`:''}
+      ${e.net<-0.009&&e.alias?`<div style="margin-top:4px">Alias de ${esc(e.name)}: <b>${esc(e.alias)}</b> <button data-copytext="${esc(e.alias)}">Copiar</button></div>`:''}</div>
+      <div class="trb">${e.net>0.009?`<button data-askfriend="${esc(e.key)}">Pedir por WhatsApp</button>`:''}<button class="done" data-settlefriend="${esc(e.key)}">Marcar todo como pagado</button></div>
+    </div>`).join('')||`<p class="empty">${noMe.length?'Todavía no sabemos quién sos en tus juntadas.':'No tenés nada pendiente con nadie. ¡Cuentas claras! 🙌'}</p>`}
+    ${noMe.length?`<p class="note">En ${noMe.length===1?'esta juntada':'estas juntadas'} no elegiste quién sos, así que no entran en la cuenta: ${noMe.map(m=>`<button class="ghost" style="min-height:32px;padding:0 4px;color:var(--acc)" data-openj="${esc(m.id)}">${esc(m.name)}</button>`).join(', ')}. Abrila y elegí tu nombre en "¿Quién sos?", abajo de todo.</p>`:''}
+    <p class="note">A la misma persona la reconocemos por el nombre en cada juntada.</p>
+    <button data-act="view" style="margin-top:6px">← Volver a las juntadas</button></div>`;
+}
+
 /* ---------- render ---------- */
 function render(){
   const all=Object.values(meets).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.created||0)-(a.created||0));
@@ -325,11 +364,12 @@ function render(){
     if(!meets[focus]){$('app').innerHTML=`<div class="panel"><h2>${fb?'Buscando la juntada…':'Cargando la juntada…'}</h2>${fb?'<p class="sub">Puede que la hayan borrado o que el link esté incompleto.</p>':''}</div>`;return}
     cur=focus;
   }else{
-  if(!cur||!list.some(m=>m.id===cur))cur=view==='past'?null:list[0]?.id||null;
-  $('tabs').innerHTML=(view==='past'?[]:list).map(m=>`<button class="tab${m.id===cur?' on':''}" data-tab="${esc(m.id)}">${esc(m.name)}<small>${esc(fdate(m.date)||'sin fecha')}</small></button>`).join('')
-    +(view==='past'?`<button class="tab past" data-act="view">← Juntadas activas</button>`:past.length?`<button class="tab past" data-act="view">Juntadas anteriores (${past.length})</button>`:'');
+  if(view==='saldos')cur=null;else if(!cur||!list.some(m=>m.id===cur))cur=view==='past'?null:list[0]?.id||null;
+  $('tabs').innerHTML=(view!=='active'?[]:list).map(m=>`<button class="tab${m.id===cur?' on':''}" data-tab="${esc(m.id)}">${esc(m.name)}<small>${esc(fdate(m.date)||'sin fecha')}</small></button>`).join('')
+    +(view==='saldos'?`<button class="tab on">👥 Saldo con amigos</button><button class="tab past" data-act="view">← Juntadas activas</button>`:view==='past'?`<button class="tab past" data-act="view">← Juntadas activas</button>`:(all.length?`<button class="tab past" data-act="saldos">👥 Saldo con amigos</button>`:'')+(past.length?`<button class="tab past" data-act="view">Juntadas anteriores (${past.length})</button>`:''));
   }
   const app=$('app');
+  if(view==='saldos'){app.innerHTML=renderSaldos();return}
   if(!cur&&view==='past'){app.innerHTML=`<div class="panel"><h2>Juntadas anteriores</h2>${past.length?`<ul class="list">${past.map(m=>{const r=compute(m);return `<li><button class="ghost grow" style="text-align:left;color:var(--ink);padding:0" data-open="${esc(m.id)}"><b>${esc(m.name)}</b><div class="sub">${esc(fdate(m.date)||'sin fecha')} · ${m.members.length} personas</div></button><span class="amt">${fmt(r.total)}</span><span class="badge">✓</span></li>`}).join('')}</ul>`:'<p class="empty">Todavía no hay juntadas finalizadas.</p>'}<button data-act="view" style="margin-top:10px">← Volver a las activas</button></div>`;return}
   if(!cur){app.innerHTML=`<div class="panel"><h2>¿Se viene una juntada?</h2><p class="sub">Creá la reunión y sumá a los amigos. Después cargá lo que pagó cada uno y te decimos cómo quedar a mano.</p><button class="pri" data-act="new">+ Nueva juntada</button></div>`;return}
   const m=ordered(meets[cur]);const r=compute(m);
@@ -446,7 +486,16 @@ document.addEventListener('click',e=>{
   if(t.dataset.act==='list'){cur=null;render();return}
   if(t.dataset.act==='more'){logN+=30;render();return}
   if(t.dataset.act==='all'){const id=focus;history.replaceState(null,'',location.pathname+location.search);focus=null;view=meets[id]?.closed?'past':'active';cur=id;render();return}
-  if(t.dataset.act==='view'){view=view==='past'?'active':'past';cur=null;render();return}
+  if(t.dataset.act==='view'){view=view==='active'?'past':'active';cur=null;render();return}
+  if(t.dataset.act==='saldos'){view='saldos';cur=null;render();scrollTo(0,0);return}
+  if(t.dataset.openj){const mm=meets[t.dataset.openj];if(!mm)return;view=mm.closed?'past':'active';cur=mm.id;render();scrollTo(0,0);return}
+  if(t.dataset.copytext){navigator.clipboard.writeText(t.dataset.copytext).then(()=>toast('Copiado'),()=>toast('No se pudo copiar'));return}
+  if(t.dataset.askfriend||t.dataset.settlefriend){const {list,myAlias}=friendBalances(),e=list.find(x=>x.key===(t.dataset.askfriend||t.dataset.settlefriend));if(!e)return;
+    if(t.dataset.askfriend)return share(`¡Hola ${e.name}! 👋 Sumando nuestras juntadas te toca transferirme *${fmt(e.net)}*:\n`+e.items.map(x=>`• ${x.m.name}: ${x.amt>0?'me debés':'te debo'} ${fmt(Math.abs(x.amt))}`).join('\n')+(myAlias?`\nMi alias: *${myAlias}*`:''));
+    return ask({title:'¿Ya quedaron a mano con '+e.name+'?',ok:'Marcar todo pagado',html:`<p class="sub">Se marcan como pagadas estas transferencias en cada juntada:</p><ul class="list">${e.items.map(x=>`<li><span class="grow">${esc(x.m.name)}: ${esc(x.t.from)} → ${esc(x.t.to)}</span><span class="amt">${fmt(x.t.amount)}</span></li>`).join('')}</ul>`},()=>{
+      for(const x of e.items){const mm=meets[x.m.id];if(!mm)continue;const tt=compute(mm).tr.find(y=>y.key===x.t.key);if(!tt)continue;
+        save({...mm,payments:[...(mm.payments||[]),{id:uid(),from:tt.fromId,to:tt.toId,amount:tt.amount,t:Date.now()}]},'alta','Marcó como pagada la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount)+' (desde Saldo con amigos)')}
+      view='saldos';render();toast('Listo, quedaron a mano con '+e.name)})}
   if(t.dataset.act==='transfer'){const ids=mine.filter(id=>meets[id]);
     if(!ids.length)return ask({title:'Todavía no tenés juntadas',ok:'Entendido',cancel:false,html:'<p class="sub">Cuando crees o abras una juntada, desde acá vas a poder pasarlas a otro celular o computadora.</p>'},()=>{});
     const link=location.origin+location.pathname+'#m-'+ids.join('.');
