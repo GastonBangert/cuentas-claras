@@ -80,6 +80,7 @@ button.payon{background:var(--pos);border-color:var(--pos);color:light-dark(#fff
 .chip .nm{all:unset;cursor:pointer}
 .chip .nm:hover{text-decoration:underline}
 .chip .al{font-size:13px;color:var(--mute)}
+.fchip{min-height:36px;border-radius:99px;font-size:15px;padding:0 12px;border-style:dashed}
 .empty{color:var(--mute);padding:10px 0}
 .among{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}
 .among label{display:flex;align-items:center;gap:6px;color:var(--ink);font-size:15px;margin:0;min-height:36px}
@@ -141,11 +142,23 @@ function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clear
 // Cada dispositivo recuerda qué juntadas creó o abrió (no se pueden listar las de otros).
 function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(meets));localStorage.setItem(MINE,JSON.stringify(mine))}catch(e){}}
 function loadLocal(){try{mine=JSON.parse(localStorage.getItem(MINE)||'[]')||[];return JSON.parse(localStorage.getItem(LS)||'{}')||{}}catch(e){return{}}}
+// Amigos frecuentes: se guardan en este dispositivo para reusarlos en todas las juntadas.
+const AMI='cc-amigos';
+function getAmigos(){try{return JSON.parse(localStorage.getItem(AMI)||'{}')||{}}catch(e){return{}}}
+function learn(m){
+  const am=getAmigos();let ch=false;
+  for(const p of m.members||[]){
+    const k=p.pid&&am[p.pid]?p.pid:Object.keys(am).find(x=>am[x].name.toLowerCase()===p.name.toLowerCase())||p.pid||p.id;
+    const prev=am[k]||{};const nx={pid:k,name:p.name,alias:p.alias||prev.alias||'',last:Math.max(prev.last||0,m.updated||0)};
+    if(JSON.stringify(prev)!==JSON.stringify(nx)){am[k]=nx;ch=true}
+  }
+  if(ch)try{localStorage.setItem(AMI,JSON.stringify(am))}catch(e){}
+}
 function addMine(id){if(!mine.includes(id)){mine.push(id);saveLocal()}watch(id)}
 function watch(id){
   if(!fb||subs[id])return;
   subs[id]=fb.watch(id,(data,cached)=>{
-    if(data)meets[id]=JSON.parse(JSON.stringify(data));
+    if(data){meets[id]=JSON.parse(JSON.stringify(data));learn(meets[id])}
     else if(!cached){delete meets[id];mine=mine.filter(x=>x!==id);if(subs[id]){subs[id]();delete subs[id]}}
     saveLocal();
     const ae=document.activeElement,dlg=$('dlg').open;
@@ -155,6 +168,7 @@ function watch(id){
 const yoKey=id=>'cc-yo-'+id;
 function whoAmI(m){try{const id=localStorage.getItem(yoKey(m.id));return m.members.find(p=>p.id===id)?.name||''}catch(e){return ''}}
 async function save(m,a,msg){
+  setTimeout(()=>learn(m));
   if(a){m={...m,log:[...(m.log||[]),{t:Date.now(),who:whoAmI(m)||'Alguien',a,msg}].slice(-300)}}
   m.updated=Date.now();meets[m.id]=m;
   if(!mine.includes(m.id))mine.push(m.id);
@@ -224,7 +238,7 @@ function render(){
     <div style="display:grid;gap:16px">
       <div class="panel">
         <h2>Integrantes</h2>
-        ${ro?'':`<form class="row" id="addMem"><div><label for="memName">Nombre</label><input id="memName" autocomplete="off" placeholder="Ej: Juan"></div><div><label for="memAlias">Alias o CBU (opcional)</label><input id="memAlias" autocomplete="off" placeholder="Ej: juan.mp"></div><button class="pri">Sumar amigo</button></form>`}
+        ${ro?'':`<form class="row" id="addMem"><div><label for="memName">Nombre</label><input id="memName" autocomplete="off" list="amigosList" placeholder="Ej: Juan"><datalist id="amigosList">${Object.values(getAmigos()).filter(a=>!m.members.some(p=>p.name.toLowerCase()===a.name.toLowerCase())).map(a=>`<option value="${esc(a.name)}">`).join('')}</datalist></div><div><label for="memAlias">Alias o CBU (opcional)</label><input id="memAlias" autocomplete="off" placeholder="Ej: juan.mp"></div><button class="pri">Sumar amigo</button></form>${(()=>{const fr=Object.values(getAmigos()).filter(a=>!m.members.some(p=>p.pid===a.pid||p.name.toLowerCase()===a.name.toLowerCase())).sort((a,b)=>(b.last||0)-(a.last||0)).slice(0,16);return fr.length?`<div class="sub" style="margin-top:12px">Amigos de otras juntadas (tocá para sumar):</div><div class="chips" style="margin-top:6px">${fr.map(a=>`<button class="fchip" data-addfriend="${esc(a.pid)}">+ ${esc(a.name)}</button>`).join('')}</div>`:''})()}`}
         <div class="chips">${m.members.map(p=>`<span class="chip"${ro?' style="padding-right:12px"':''}>${ro?esc(p.name):`<button class="nm" title="Editar nombre y alias" data-editmem="${esc(p.id)}">${esc(p.name)}</button>`}${p.alias?`<span class="al">· ${esc(p.alias)}</span>`:''}${ro?'':`<button title="Quitar" aria-label="Quitar a ${esc(p.name)}" data-delmem="${esc(p.id)}">✕</button>`}</span>`).join('')||'<span class="empty">Sumá a los amigos que participan.</span>'}</div>
       </div>
       <div class="panel">
@@ -330,6 +344,8 @@ document.addEventListener('click',e=>{
       const a=parseNum(fd.get('amount'));if(!(a>0))return toast('Poné un monto válido');
       const am=fd.getAll('among').map(String);if(!am.length)return toast('Elegí al menos una persona');
       const nx={...x,payer:String(fd.get('payer')),amount:Math.round(a*100)/100,desc:String(fd.get('desc')||'').trim(),among:am.length===m.members.length?[]:am};const nm=id=>m.members.find(p=>p.id===id)?.name||'—';const ch=[];if(nx.payer!==x.payer)ch.push('pagó '+nm(x.payer)+' → '+nm(nx.payer));if(nx.amount!==x.amount)ch.push('monto '+fmt(x.amount)+' → '+fmt(nx.amount));if(nx.desc!==(x.desc||''))ch.push('concepto "'+(x.desc||'-')+'" → "'+(nx.desc||'-')+'"');if(JSON.stringify(nx.among)!==JSON.stringify(x.among||[]))ch.push('cambió entre quiénes se divide');if(ch.length)save({...m,expenses:m.expenses.map(y=>y.id===x.id?nx:y)},'modificación','Editó el gasto '+(x.desc?'"'+x.desc+'" ':'')+'de '+nm(x.payer)+': '+ch.join(', '))})}
+  if(t.dataset.addfriend){const a=getAmigos()[t.dataset.addfriend];if(!a)return;if(m.members.some(p=>p.name.toLowerCase()===a.name.toLowerCase()))return toast('Ya está en la lista');
+    return save({...m,members:[...m.members,{id:uid(),name:a.name,pid:a.pid,...(a.alias?{alias:a.alias}:{})}]},'alta','Sumó a '+a.name+(a.alias?' (alias '+a.alias+')':''))}
   if(t.dataset.delmem){
     const id=t.dataset.delmem;const p=m.members.find(x=>x.id===id);
     if(m.expenses.some(x=>x.payer===id))return ask({title:'No se puede quitar a '+p.name,ok:'Entendido',html:'<p class="sub">Tiene gastos cargados. Borrá primero sus gastos.</p>'},()=>{});
@@ -343,8 +359,8 @@ document.addEventListener('submit',e=>{
   if(e.target.id==='addMem'){
     const n=$('memName').value.trim();if(!n)return;
     if(m.members.some(p=>p.name.toLowerCase()===n.toLowerCase()))return toast('Ya está en la lista');
-    const id=uid();
-    const al=($('memAlias')?.value||'').trim();render.focusMem=true;save({...m,members:[...m.members,al?{id,name:n,alias:al}:{id,name:n}],expenses:m.expenses.map(x=>x.among&&x.among.length?x:x)},'alta','Sumó a '+n+(al?' (alias '+al+')':''));
+    const id=uid();const fr=Object.values(getAmigos()).find(a=>a.name.toLowerCase()===n.toLowerCase());
+    const al=($('memAlias')?.value||'').trim()||fr?.alias||'';render.focusMem=true;save({...m,members:[...m.members,{id,name:fr?fr.name:n,pid:fr?fr.pid:id,...(al?{alias:al}:{})}],expenses:m.expenses.map(x=>x.among&&x.among.length?x:x)},'alta','Sumó a '+n+(al?' (alias '+al+')':''));
   }
   if(e.target.id==='addExp'){
     const a=parseNum($('expAmt').value);if(!(a>0))return toast('Poné un monto válido');
