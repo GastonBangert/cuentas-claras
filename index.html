@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cuentas Claras</title>
+<meta name="description" content="Dividí los gastos de la juntada sin hacer cuentas: quién pagó, cuánto le toca a cada uno y quién le transfiere a quién.">
+<meta name="theme-color" content="#1E3A8A">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#F8FAFC,#0a1430);--band:light-dark(#1E3A8A,#152c6b);--panel:light-dark(#fff,#111f47);--ink:light-dark(#0f1b3d,#e8ecf6);--mute:light-dark(#5a6680,#9aa6c2);--line:light-dark(#e2e8f0,#23356a);--acc:light-dark(#1E3A8A,#5b8def);--pos:light-dark(#059669,#34d399);--neg:light-dark(#e0533f,#F97362);--mint:#10B981}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.05;margin:0}
+header{background:var(--band);color:#fff;padding:22px 16px 70px}
+.wrap{max-width:1100px;margin:0 auto}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+header h1{font-size:clamp(28px,5vw,42px)}
+header p{margin:4px 0 0;color:#c7d4f5}
+main{margin-top:-50px;padding:0 16px 40px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px;cursor:pointer;font-weight:500}
+button.pri{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#0a1430)}
+button.ghost{background:transparent;border-color:transparent;color:var(--mute)}
+button.ghost:hover{color:var(--ink)}
+header button{background:var(--mint);border-color:var(--mint);color:#06281d;font-weight:700}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+input,select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;width:100%}
+label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.row>*{flex:1 1 160px}.row>button{flex:0 0 auto}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px;margin-bottom:6px}
+.tab{flex:none;background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:#fff}
+.tab.on{background:#fff;color:var(--band);border-color:#fff}
+.tab small{display:block;font-size:13px;font-weight:400;opacity:.8;line-height:1.2}
+.tab{line-height:1.2;padding:6px 14px;text-align:left}
+.tab.past{background:transparent;border-style:dashed;color:#c7d4f5}
+.badge{display:inline-flex;align-items:center;gap:6px;color:var(--pos);font-weight:500;font-size:15px;padding:0 6px}
+button.done{border-color:var(--pos);color:var(--pos)}
+.acts{display:flex;flex:0 0 auto!important;gap:8px;align-items:center;flex-wrap:wrap}
+.acts button{min-height:40px;font-size:15px;padding:0 12px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+@media(min-width:860px){.grid{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)}}
+.big{display:flex;flex-wrap:wrap;gap:18px 32px;margin:4px 0 2px}
+.big div{font-size:14px;color:var(--mute)}
+.big b{display:block;font:700 30px/1.1 "Red Hat Display",sans-serif;color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:99px;padding:4px 4px 4px 12px;background:var(--bg)}
+.chip button{min-height:32px;width:32px;padding:0;border:0;background:transparent;color:var(--mute);border-radius:99px}
+h2{font-size:22px;margin-bottom:12px}
+h3{font-size:17px;margin:18px 0 8px}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.list li:first-child{border-top:0}
+.grow{flex:1}
+.sub{font-size:14px;color:var(--mute)}
+.amt{font-weight:700;white-space:nowrap}
+.bal{display:grid;grid-template-columns:7em minmax(0,1fr) 7.5em;gap:8px;align-items:center;padding:6px 0}
+.bar{height:12px;position:relative;background:var(--bg);border-radius:6px}
+.bar i{position:absolute;top:0;bottom:0;border-radius:6px}
+.bar::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px solid var(--mute)}
+.tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:12px 14px;border-radius:12px;background:var(--bg);margin-bottom:8px}
+.tr .arrow{color:var(--mint);font-weight:700}
+.tr .amt{margin-left:auto;font-size:20px;color:var(--ink)}
+.tr.paid{opacity:.75}.tr.paid .amt{text-decoration:line-through;color:var(--mute)}
+.tr .ali{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
+.tr .ali b{color:var(--ink);overflow-wrap:anywhere}
+.tr .trb{flex-basis:100%;display:flex;gap:8px}
+.tr button{min-height:38px;font-size:14px;padding:0 12px}
+button.payon{background:var(--pos);border-color:var(--pos);color:light-dark(#fff,#06281d);font-weight:700}
+.allpaid{background:color-mix(in srgb,var(--mint) 15%,transparent);border-radius:12px;padding:12px 14px;margin:6px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.editx{all:unset;cursor:pointer;flex:1;display:block}
+.editx:hover b{text-decoration:underline}
+.chip .nm{all:unset;cursor:pointer}
+.chip .nm:hover{text-decoration:underline}
+.chip .al{font-size:13px;color:var(--mute)}
+.empty{color:var(--mute);padding:10px 0}
+.among{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}
+.among label{display:flex;align-items:center;gap:6px;color:var(--ink);font-size:15px;margin:0;min-height:36px}
+.among input{width:20px;min-height:20px;accent-color:var(--mint)}
+.note{font-size:13px;color:var(--mute);margin-top:12px}
+.status{font-size:13px;color:#c7d4f5}
+dialog{border:0;border-radius:14px;background:var(--panel);color:var(--ink);padding:20px;max-width:420px;width:calc(100% - 32px)}
+dialog::backdrop{background:rgba(5,10,30,.55)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--band);color:#fff;padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.pos{color:var(--pos)}.neg{color:var(--neg)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>Cuentas Claras</h1>
+      <p>Dividí los gastos de la juntada sin hacer cuentas.</p>
+    </div>
+    <button id="newMeet">+ Nueva juntada</button>
+  </div>
+  <div class="wrap"><div class="tabs" id="tabs" style="margin-top:16px"></div><div class="status" id="status">Cargando…</div></div>
+</header>
+<main><div class="wrap" id="app"></div></main>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>'$ '+(Math.round(n*100)/100).toLocaleString('es-AR',{minimumFractionDigits:0,maximumFractionDigits:2});
+const uid=()=>{try{const a=new Uint8Array(15);crypto.getRandomValues(a);return [...a].map(b=>b.toString(36).padStart(2,'0')).join('').slice(0,22)}catch(e){return Date.now().toString(36)+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)}};
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const parseNum=s=>{s=String(s).trim().replace(/\s|\$/g,'');if(/,\d{1,2}$/.test(s))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'');return parseFloat(s)};
+
+let meets={};      // id -> meeting
+let cur=null;
+let view='active';
+let focus=null; // juntada abierta desde un link de invitación
+const invLink=id=>location.origin+location.pathname+'#j-'+id;
+const readHash=()=>{const h=/^#j-([a-z0-9]+)$/i.exec(location.hash);focus=h?h[1]:null};
+const fdate=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?m[3]+'/'+m[2]+'/'+m[1]:''};
+let fb=null, mode='local';
+const LS='cc-cache-v1', MINE='cc-mis-juntadas';
+let mine=[];const subs={};
+
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1800)}
+
+/* ---------- storage ---------- */
+// Cada dispositivo recuerda qué juntadas creó o abrió (no se pueden listar las de otros).
+function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(meets));localStorage.setItem(MINE,JSON.stringify(mine))}catch(e){}}
+function loadLocal(){try{mine=JSON.parse(localStorage.getItem(MINE)||'[]')||[];return JSON.parse(localStorage.getItem(LS)||'{}')||{}}catch(e){return{}}}
+function addMine(id){if(!mine.includes(id)){mine.push(id);saveLocal()}watch(id)}
+function watch(id){
+  if(!fb||subs[id])return;
+  subs[id]=fb.watch(id,(data,cached)=>{
+    if(data)meets[id]=JSON.parse(JSON.stringify(data));
+    else if(!cached){delete meets[id];mine=mine.filter(x=>x!==id);if(subs[id]){subs[id]();delete subs[id]}}
+    saveLocal();
+    const ae=document.activeElement,dlg=$('dlg').open;
+    if(!dlg&&!(ae&&['memName','memAlias','expAmt','expDesc'].includes(ae.id)))render();
+  },err=>{console.error(err);toast('No se pudo leer una juntada')});
+}
+async function save(m){
+  m.updated=Date.now();meets[m.id]=m;
+  if(!mine.includes(m.id))mine.push(m.id);
+  saveLocal();render();
+  if(fb){watch(m.id);try{await fb.set(m.id,JSON.parse(JSON.stringify(m)))}catch(e){toast('No se pudo guardar. Revisá la conexión.');console.error(e)}}
+}
+async function remove(id){
+  delete meets[id];mine=mine.filter(x=>x!==id);if(cur===id)cur=null;saveLocal();render();
+  if(subs[id]){subs[id]();delete subs[id]}
+  if(fb){try{await fb.del(id)}catch(e){toast('No se pudo borrar')}}
+}
+
+/* ---------- math ---------- */
+function compute(m){
+  const bal={};m.members.forEach(p=>bal[p.id]={paid:0,owe:0});
+  let total=0;
+  m.expenses.forEach(x=>{
+    const among=(x.among&&x.among.length?x.among:m.members.map(p=>p.id)).filter(id=>bal[id]);
+    if(!bal[x.payer]||!among.length)return;
+    total+=x.amount;bal[x.payer].paid+=x.amount;
+    const share=x.amount/among.length;among.forEach(id=>bal[id].owe+=share);
+  });
+  const net=m.members.map(p=>({id:p.id,name:p.name,paid:bal[p.id].paid,owe:bal[p.id].owe,net:Math.round((bal[p.id].paid-bal[p.id].owe)*100)/100}));
+  const cr=net.filter(n=>n.net>0.009).map(n=>({...n,r:n.net})).sort((a,b)=>b.r-a.r);
+  const de=net.filter(n=>n.net<-0.009).map(n=>({...n,r:-n.net})).sort((a,b)=>b.r-a.r);
+  const tr=[];let i=0,j=0;
+  while(i<de.length&&j<cr.length){
+    const a=Math.min(de[i].r,cr[j].r);
+    if(a>0.009){const amount=Math.round(a*100)/100;tr.push({from:de[i].name,to:cr[j].name,fromId:de[i].id,toId:cr[j].id,amount,key:de[i].id+'>'+cr[j].id+':'+amount})}
+    de[i].r-=a;cr[j].r-=a;
+    if(de[i].r<0.01)i++;if(cr[j].r<0.01)j++;
+  }
+  return{total,net,tr};
+}
+
+/* ---------- render ---------- */
+function render(){
+  const all=Object.values(meets).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.created||0)-(a.created||0));
+  const past=all.filter(m=>m.closed),list=view==='past'?past:all.filter(m=>!m.closed);
+  if(focus){
+    $('tabs').innerHTML=`<button class="tab past" data-act="all">Ver todas las juntadas</button>`;
+    if(!meets[focus]){$('app').innerHTML=`<div class="panel"><h2>${fb?'Buscando la juntada…':'Cargando la juntada…'}</h2>${fb?'<p class="sub">Puede que la hayan borrado o que el link esté incompleto.</p>':''}</div>`;return}
+    cur=focus;
+  }else{
+  if(!cur||!list.some(m=>m.id===cur))cur=view==='past'?null:list[0]?.id||null;
+  $('tabs').innerHTML=(view==='past'?[]:list).map(m=>`<button class="tab${m.id===cur?' on':''}" data-tab="${esc(m.id)}">${esc(m.name)}<small>${esc(fdate(m.date)||'sin fecha')}</small></button>`).join('')
+    +(view==='past'?`<button class="tab past" data-act="view">← Juntadas activas</button>`:past.length?`<button class="tab past" data-act="view">Juntadas anteriores (${past.length})</button>`:'');
+  }
+  const app=$('app');
+  if(!cur&&view==='past'){app.innerHTML=`<div class="panel"><h2>Juntadas anteriores</h2>${past.length?`<ul class="list">${past.map(m=>{const r=compute(m);return `<li><button class="ghost grow" style="text-align:left;color:var(--ink);padding:0" data-open="${esc(m.id)}"><b>${esc(m.name)}</b><div class="sub">${esc(fdate(m.date)||'sin fecha')} · ${m.members.length} personas</div></button><span class="amt">${fmt(r.total)}</span><span class="badge">✓</span></li>`}).join('')}</ul>`:'<p class="empty">Todavía no hay juntadas finalizadas.</p>'}<button data-act="view" style="margin-top:10px">← Volver a las activas</button></div>`;return}
+  if(!cur){app.innerHTML=`<div class="panel"><h2>¿Se viene una juntada?</h2><p class="sub">Creá la reunión y sumá a los amigos. Después cargá lo que pagó cada uno y te decimos cómo quedar a mano.</p><button class="pri" data-act="new">+ Nueva juntada</button></div>`;return}
+  const m=meets[cur];const r=compute(m);
+  const maxAbs=Math.max(1,...r.net.map(n=>Math.abs(n.net)));
+  const byId=Object.fromEntries(m.members.map(p=>[p.id,p.name]));const ro=!!m.closed;
+  app.innerHTML=(view==='past'&&!focus?`<button data-act="list" style="margin-bottom:12px">← Volver al listado</button>`:'')+`
+  <div class="panel" style="margin-bottom:16px">
+    <div class="row" style="align-items:center">
+      <div><h2 style="margin:0">${esc(m.name)}</h2><div class="sub">${esc(fdate(m.date))}</div></div>
+      <div class="acts"><button data-act="invite">Invitar</button><button data-act="rename">Editar</button><button data-act="del">Borrar</button>${ro?`<button class="done" style="background:var(--pos);color:light-dark(#fff,#06281d);font-weight:700" data-act="reopen" title="Tocá para reabrir">✓ FINALIZADO</button>`:`<button class="done" data-act="finish">Finalizar</button>`}</div>
+    </div>
+    <div class="big">
+      <div>Gasto total<b>${fmt(r.total)}</b></div>
+      <div>Integrantes<b>${m.members.length}</b></div>
+    </div>
+  </div>
+  <div class="grid">
+    <div style="display:grid;gap:16px">
+      <div class="panel">
+        <h2>Integrantes</h2>
+        ${ro?'':`<form class="row" id="addMem"><div><label for="memName">Nombre</label><input id="memName" autocomplete="off" placeholder="Ej: Juan"></div><div><label for="memAlias">Alias o CBU (opcional)</label><input id="memAlias" autocomplete="off" placeholder="Ej: juan.mp"></div><button class="pri">Sumar amigo</button></form>`}
+        <div class="chips">${m.members.map(p=>`<span class="chip"${ro?' style="padding-right:12px"':''}>${ro?esc(p.name):`<button class="nm" title="Editar nombre y alias" data-editmem="${esc(p.id)}">${esc(p.name)}</button>`}${p.alias?`<span class="al">· ${esc(p.alias)}</span>`:''}${ro?'':`<button title="Quitar" aria-label="Quitar a ${esc(p.name)}" data-delmem="${esc(p.id)}">✕</button>`}</span>`).join('')||'<span class="empty">Sumá a los amigos que participan.</span>'}</div>
+      </div>
+      <div class="panel">
+        <h2>Gastos</h2>
+        ${ro?'':m.members.length?`<form id="addExp">
+          <div class="row">
+            <div><label for="expPayer">Quién pagó</label><select id="expPayer">${m.members.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>
+            <div><label for="expAmt">Monto</label><input id="expAmt" inputmode="decimal" placeholder="0" autocomplete="off"></div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <div><label for="expDesc">Concepto (opcional)</label><input id="expDesc" placeholder="Ej: carne, bebidas" autocomplete="off"></div>
+            <button class="pri">Cargar gasto</button>
+          </div>
+          <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Se divide entre: <span id="amongLbl">todos</span></summary>
+            <div class="among">${m.members.map(p=>`<label><input type="checkbox" class="amg" value="${esc(p.id)}" checked>${esc(p.name)}</label>`).join('')}</div>
+          </details>
+        </form>`:'<p class="empty">Primero sumá a los amigos.</p>'}
+        <h3>Cargados</h3>
+        <ul class="list">${m.expenses.slice().reverse().map(x=>{
+          const among=x.among&&x.among.length&&x.among.length<m.members.length?' · entre '+x.among.map(id=>byId[id]).filter(Boolean).join(', '):'';
+          const inner=`<b>${esc(byId[x.payer]||'—')}</b> ${x.desc?'· '+esc(x.desc):''}<div class="sub">${esc(among.slice(3)||'entre todos')}</div>`;
+          return `<li>${ro?`<div class="grow">${inner}</div>`:`<button class="editx" title="Editar gasto" data-editexp="${esc(x.id)}">${inner}</button>`}<span class="amt">${fmt(x.amount)}</span>${ro?'':`<button class="ghost" aria-label="Borrar gasto" data-delexp="${esc(x.id)}">✕</button>`}</li>`}).join('')||'<li class="empty">Nadie cargó gastos todavía.</li>'}</ul>
+      </div>
+    </div>
+    <div style="display:grid;gap:16px;align-content:start">
+      <div class="panel">
+        <h2>Para quedar a mano</h2>
+        ${r.tr.length&&r.tr.every(t=>(m.settled||[]).includes(t.key))&&!ro?`<div class="allpaid"><span><b>¡Todas las transferencias están pagadas!</b></span><button class="done" data-act="finish">Finalizar</button></div>`:''}
+        ${r.tr.length?r.tr.map(t=>{const pd=(m.settled||[]).includes(t.key);const al=m.members.find(p=>p.id===t.toId)?.alias;
+          return `<div class="tr${pd?' paid':''}"><b>${esc(t.from)}</b><span class="arrow">→</span><b>${esc(t.to)}</b><span class="amt">${fmt(t.amount)}</span>${al?`<div class="ali">Alias de ${esc(t.to)}: <b>${esc(al)}</b><button data-copy-alias="${esc(t.toId)}">Copiar</button></div>`:''}<div class="trb">${ro?(pd?'<span class="badge">✓ Pagado</span>':''):`<button class="${pd?'payon':'done'}" data-paytr="${esc(t.key)}">${pd?'✓ Pagado':'Marcar pagado'}</button>`}</div></div>`}).join(''):`<p class="empty">${r.total?'¡Están todos a mano! 🙌':'Cuando haya gastos, acá aparecen las transferencias.'}</p>`}
+        ${r.tr.length?'<button data-act="copy" style="margin-top:6px">Copiar resumen para WhatsApp</button>':''}
+        <p class="note">Se calcula con la menor cantidad de transferencias posible.</p>
+      </div>
+      <div class="panel">
+        <h2>Saldo de cada uno</h2>
+        ${r.net.map(n=>{const w=Math.abs(n.net)/maxAbs*50;const pos=n.net>=0;
+          return `<div class="bal"><div><b>${esc(n.name)}</b><div class="sub">pagó ${fmt(n.paid)}</div></div><div class="bar"><i style="${pos?'left:50%':'right:50%'};width:${w}%;background:${pos?'var(--pos)':'var(--neg)'}"></i></div><div class="amt ${pos?'pos':'neg'}" style="text-align:right">${n.net>0?'+':''}${fmt(n.net)}<div class="sub" style="font-weight:400">${n.net>0.009?'le deben':n.net<-0.009?'tiene que poner':'a mano'}</div></div></div>`}).join('')||'<p class="empty">Sin integrantes.</p>'}
+      </div>
+    </div>
+  </div>`;
+  const f=$('memName');if(render.focusMem){f.focus();render.focusMem=false}
+  if(render.focusAmt&&$('expAmt')){$('expAmt').focus();render.focusAmt=false;if(render.lastPayer)$('expPayer').value=render.lastPayer}
+}
+
+/* ---------- dialog ---------- */
+function ask({title,html,ok,danger},cb){
+  const d=$('dlg'),f=$('dlgForm');
+  f.innerHTML=`<h2>${esc(title)}</h2>${html||''}<div class="row" style="margin-top:16px;justify-content:flex-end"><button value="cancel" type="submit" formnovalidate>Cancelar</button><button value="ok" class="pri" type="submit" ${danger?'style="background:var(--neg);border-color:var(--neg)"':''}>${esc(ok)}</button></div>`;
+  d.onclose=()=>{if(d.returnValue==='ok')cb(new FormData(f))};
+  d.returnValue='';d.showModal();
+  const first=f.querySelector('input');if(first)first.focus();
+}
+function newMeeting(){
+  ask({title:'Nueva juntada',ok:'Crear',html:`<label for="nm">Nombre de la juntada</label><input id="nm" name="name" required placeholder="Ej: Asado del sábado"><label for="nd" style="margin-top:10px">Fecha</label><input id="nd" name="date" type="date" value="${today()}">`},fd=>{
+    const name=String(fd.get('name')||'').trim();if(!name)return;
+    const m={id:uid(),name,date:fd.get('date')||'',members:[],expenses:[],created:Date.now()};
+    cur=m.id;render.focusMem=true;save(m);
+  });
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button,[data-tab]');if(!t)return;
+  if(t.id==='newMeet'||t.dataset.act==='new')return newMeeting();
+  if(t.dataset.tab){cur=t.dataset.tab;render();return}
+  if(t.dataset.open){cur=t.dataset.open;render();scrollTo(0,0);return}
+  if(t.dataset.act==='list'){cur=null;render();return}
+  if(t.dataset.act==='all'){const id=focus;history.replaceState(null,'',location.pathname+location.search);focus=null;view=meets[id]?.closed?'past':'active';cur=id;render();return}
+  if(t.dataset.act==='view'){view=view==='past'?'active':'past';cur=null;render();return}
+  const m=meets[cur];if(!m)return;
+  if(t.dataset.act==='rename')return ask({title:'Editar juntada',ok:'Guardar',html:`<label for="rn">Nombre</label><input id="rn" name="name" required value="${esc(m.name)}"><label for="rd" style="margin-top:10px">Fecha</label><input id="rd" name="date" type="date" value="${esc(m.date||'')}">`},fd=>{const n=String(fd.get('name')||'').trim();if(n)save({...m,name:n,date:fd.get('date')||''})});
+  if(t.dataset.act==='del')return ask({title:'¿Borrar "'+m.name+'"?',ok:'Borrar',danger:1,html:'<p class="sub">Se borran los amigos y todos los gastos de esta juntada.</p>'},()=>remove(m.id));
+  if(t.dataset.act==='finish'){const n=compute(m).tr.length;return ask({title:'¿Finalizar "'+m.name+'"?',ok:'Finalizar',html:`<p class="sub">${n?'Confirmá que ya se hicieron las '+n+' transferencias. ':''}La juntada pasa a Juntadas anteriores y queda solo para ver. Podés reabrirla cuando quieras.</p>`},()=>{save({...m,closed:Date.now()});toast('¡Cuentas claras! La encontrás en Juntadas anteriores')})}
+  if(t.dataset.act==='reopen')return ask({title:'¿Reabrir "'+m.name+'"?',ok:'Reabrir',html:'<p class="sub">Vuelve a las juntadas activas y se puede editar de nuevo.</p>'},()=>{view='active';cur=m.id;save({...m,closed:null})});
+  if(t.dataset.act==='copy'){
+    const r=compute(m);
+    const nm=Object.fromEntries(m.members.map(p=>[p.id,p.name]));
+    const gastos=m.expenses.map(x=>{const inc=x.among&&x.among.length&&x.among.length<m.members.length?x.among.map(id=>nm[id]).filter(Boolean).join(', '):'todos';return `• ${nm[x.payer]||'—'} pagó ${fmt(x.amount)}${x.desc?' ('+x.desc+')':''} · entre ${inc}`}).join('\n');
+    const txt=`*${m.name}*${m.date?' ('+fdate(m.date)+')':''}\nTotal: ${fmt(r.total)} · ${m.members.length} personas\nIntegrantes: ${m.members.map(p=>p.name).join(', ')}\n\n*Gastos:*\n${gastos}\n\n*Transferencias:*\n`+r.tr.map(x=>{const al=m.members.find(p=>p.id===x.toId)?.alias;const pd=(m.settled||[]).includes(x.key);return `• ${x.from} → ${x.to}: ${fmt(x.amount)}${al?' (alias: '+al+')':''}${pd?' ✅ pagado':''}`}).join('\n')+'\n\nHecho con Cuentas Claras 💸';
+    navigator.clipboard.writeText(txt).then(()=>toast('Resumen copiado'),()=>toast('No se pudo copiar'));return;
+  }
+  if(t.dataset.act==='invite'){const link=invLink(m.id);
+    return ask({title:'Invitar a "'+m.name+'"',ok:'Listo',html:`<p class="sub">Mandá este link a los amigos de la juntada. Al abrirlo ven directo esta juntada y pueden cargar sus gastos.</p><input readonly value="${esc(link)}" onfocus="this.select()"><div class="row" style="margin-top:10px"><button type="button" data-copyinv="link">Copiar link</button><button type="button" data-copyinv="msg">Copiar invitación para WhatsApp</button></div><p class="note">No necesitan cuenta ni instalar nada. Cualquiera que tenga este link puede ver y editar esta juntada, así que mandalo solo al grupo.</p>`},()=>{})}
+  if(t.dataset.copyinv){const link=invLink(m.id);const txt=t.dataset.copyinv==='link'?link:`¡Hola! Armé "${m.name}"${m.date?' ('+fdate(m.date)+')':''} en Cuentas Claras para dividir los gastos.\nEntrá, cargá lo que pagaste y mirá cuánto te toca 👇\n${link}`;navigator.clipboard.writeText(txt).then(()=>toast(t.dataset.copyinv==='link'?'Link copiado':'Invitación copiada'),()=>toast('No se pudo copiar'));return}
+  if(t.dataset.paytr){const k=t.dataset.paytr,st=(m.settled||[]).filter(x=>compute(m).tr.some(y=>y.key===x));return save({...m,settled:st.includes(k)?st.filter(x=>x!==k):[...st,k]})}
+  if(t.dataset.copyAlias){const p=m.members.find(x=>x.id===t.dataset.copyAlias);if(p?.alias)navigator.clipboard.writeText(p.alias).then(()=>toast('Alias copiado'),()=>toast('No se pudo copiar'));return}
+  if(t.dataset.editmem){const p=m.members.find(x=>x.id===t.dataset.editmem);if(!p)return;
+    return ask({title:'Editar integrante',ok:'Guardar',html:`<label for="em">Nombre</label><input id="em" name="name" required value="${esc(p.name)}"><label for="ea" style="margin-top:10px">Alias o CBU</label><input id="ea" name="alias" value="${esc(p.alias||'')}" placeholder="Ej: juan.mp">`},fd=>{
+      const n=String(fd.get('name')||'').trim();if(!n)return;
+      if(m.members.some(x=>x.id!==p.id&&x.name.toLowerCase()===n.toLowerCase()))return toast('Ya hay alguien con ese nombre');
+      save({...m,members:m.members.map(x=>x.id===p.id?{...x,name:n,alias:String(fd.get('alias')||'').trim()}:x)})})}
+  if(t.dataset.editexp){const x=m.expenses.find(y=>y.id===t.dataset.editexp);if(!x)return;const inc=x.among&&x.among.length?x.among:m.members.map(p=>p.id);
+    return ask({title:'Editar gasto',ok:'Guardar',html:`<label for="xp">Quién pagó</label><select id="xp" name="payer">${m.members.map(p=>`<option value="${esc(p.id)}"${p.id===x.payer?' selected':''}>${esc(p.name)}</option>`).join('')}</select>
+      <label for="xa" style="margin-top:10px">Monto</label><input id="xa" name="amount" inputmode="decimal" required value="${esc(String(x.amount).replace('.',','))}">
+      <label for="xd" style="margin-top:10px">Concepto</label><input id="xd" name="desc" value="${esc(x.desc||'')}">
+      <label style="margin-top:10px">Se divide entre</label><div class="among">${m.members.map(p=>`<label><input type="checkbox" name="among" value="${esc(p.id)}"${inc.includes(p.id)?' checked':''}>${esc(p.name)}</label>`).join('')}</div>`},fd=>{
+      const a=parseNum(fd.get('amount'));if(!(a>0))return toast('Poné un monto válido');
+      const am=fd.getAll('among').map(String);if(!am.length)return toast('Elegí al menos una persona');
+      save({...m,expenses:m.expenses.map(y=>y.id===x.id?{...y,payer:String(fd.get('payer')),amount:Math.round(a*100)/100,desc:String(fd.get('desc')||'').trim(),among:am.length===m.members.length?[]:am}:y)})})}
+  if(t.dataset.delmem){
+    const id=t.dataset.delmem;const p=m.members.find(x=>x.id===id);
+    if(m.expenses.some(x=>x.payer===id))return ask({title:'No se puede quitar a '+p.name,ok:'Entendido',html:'<p class="sub">Tiene gastos cargados. Borrá primero sus gastos.</p>'},()=>{});
+    return save({...m,members:m.members.filter(x=>x.id!==id),expenses:m.expenses.map(x=>({...x,among:(x.among||[]).filter(a=>a!==id)}))});
+  }
+  if(t.dataset.delexp){const x=m.expenses.find(x=>x.id===t.dataset.delexp);return ask({title:'¿Borrar este gasto?',ok:'Borrar',danger:1,html:`<p class="sub">${fmt(x.amount)}${x.desc?' · '+esc(x.desc):''}</p>`},()=>save({...m,expenses:m.expenses.filter(y=>y.id!==x.id)}))}
+});
+document.addEventListener('submit',e=>{
+  if(e.target.id==='dlgForm')return;
+  e.preventDefault();const m=meets[cur];if(!m)return;
+  if(e.target.id==='addMem'){
+    const n=$('memName').value.trim();if(!n)return;
+    if(m.members.some(p=>p.name.toLowerCase()===n.toLowerCase()))return toast('Ya está en la lista');
+    const id=uid();
+    const al=($('memAlias')?.value||'').trim();render.focusMem=true;save({...m,members:[...m.members,al?{id,name:n,alias:al}:{id,name:n}],expenses:m.expenses.map(x=>x.among&&x.among.length?x:x)});
+  }
+  if(e.target.id==='addExp'){
+    const a=parseNum($('expAmt').value);if(!(a>0))return toast('Poné un monto válido');
+    const among=[...document.querySelectorAll('.amg:checked')].map(c=>c.value);
+    if(!among.length)return toast('Elegí al menos una persona');
+    const all=among.length===m.members.length;
+    render.focusAmt=true;render.lastPayer=$('expPayer').value;
+    save({...m,expenses:[...m.expenses,{id:uid(),payer:$('expPayer').value,amount:Math.round(a*100)/100,desc:$('expDesc').value.trim(),among:all?[]:among}]});
+  }
+});
+document.addEventListener('change',e=>{
+  if(e.target.classList.contains('amg')){
+    const c=[...document.querySelectorAll('.amg')],on=c.filter(x=>x.checked);
+    $('amongLbl').textContent=on.length===c.length?'todos':on.length?on.length+' personas':'nadie';
+  }
+});
+
+/* ---------- boot ---------- */
+readHash();addEventListener('hashchange',()=>{readHash();if(focus)addMine(focus);render()});
+meets=loadLocal();render();
+const setStatus=t=>$('status').textContent=t;
+setStatus('Guardando en este navegador');
+addEventListener('online',()=>fb&&setStatus('Guardado en la nube · sin cuenta'));addEventListener('offline',()=>setStatus('Sin conexión: se sincroniza al volver'));
+const startFb=()=>{if(fb||!window.ccFB)return;fb=window.ccFB;mode='cloud';setStatus('Guardado en la nube · sin cuenta');if(focus)addMine(focus);mine.forEach(watch)};
+addEventListener('cc-fb-ready',startFb);startFb();
+if(focus&&!mine.includes(focus)){mine.push(focus);saveLocal()}
+}
+</script>
+<script type="module" src="fb.js"></script>
+</body>
+</html>
