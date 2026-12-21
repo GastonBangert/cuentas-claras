@@ -5,5 +5,7 @@ export const CONFIG = {
   projectId: "cuentas-claras-b532a",
   storageBucket: "cuentas-claras-b532a.firebasestorage.app",
   messagingSenderId: "571918528616",
-  appId: "1:571918528616:web:397c50143484bbd79c4bdd"
+  appId: "1:571918528616:web:397c50143484bbd79c4bdd",
+  // Clave del sitio de reCAPTCHA v3 para App Check (bloqueo de robots). Vacía = desactivado.
+  appCheckKey: ""
 };

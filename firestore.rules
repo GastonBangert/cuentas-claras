@@ -7,6 +7,7 @@ service cloud.firestore {
     match /juntadas/{id} {
       function nueva() { return request.resource.data; }
       function vieja() { return resource.data; }
+      function lista(d, campo) { return d.get(campo, []); }
 
       // Forma y topes de tamaño, para que nadie pueda llenar la base con basura.
       function bienFormada() {
@@ -14,9 +15,31 @@ service cloud.firestore {
           && nueva().name is string && nueva().name.size() <= 100
           && nueva().members is list && nueva().members.size() <= 60
           && nueva().expenses is list && nueva().expenses.size() <= 1000
-          && nueva().get('settled', []) is list && nueva().get('settled', []).size() <= 500
-          && nueva().get('payments', []) is list && nueva().get('payments', []).size() <= 1000
-          && nueva().get('log', []) is list && nueva().get('log', []).size() <= 2000;
+          && lista(nueva(), 'settled') is list && lista(nueva(), 'settled').size() <= 500
+          && lista(nueva(), 'payments') is list && lista(nueva(), 'payments').size() <= 1000
+          && lista(nueva(), 'log') is list && lista(nueva(), 'log').size() <= 2000
+          && lista(nueva(), 'trashE') is list && lista(nueva(), 'trashE').size() <= 1500
+          && lista(nueva(), 'trashM') is list && lista(nueva(), 'trashM').size() <= 200
+          && lista(nueva(), 'trashP') is list && lista(nueva(), 'trashP').size() <= 1000
+          && nueva().get('prot', false) is bool;
+      }
+
+      // Papelera: todo renglón que se saca tiene que quedar guardado en su papelera, y la papelera no se vacía.
+      function aPapelera(campo, papelera) {
+        return lista(nueva(), papelera).hasAll(lista(vieja(), papelera))
+          && lista(nueva(), papelera).toSet().hasAll(lista(vieja(), campo).toSet().difference(lista(nueva(), campo).toSet()));
+      }
+
+      // Juntadas protegidas: solo editan los dispositivos que abrieron el link para editar.
+      function esEditor() {
+        return exists(/databases/$(database)/documents/juntadas/$(id)/editores/$(request.auth.uid));
+      }
+      function puedeEditar() { return !vieja().get('prot', false) || esEditor(); }
+
+      // Proteger es de una sola vía y solo lo hace el dueño.
+      function protOk() {
+        return nueva().get('prot', false) == vieja().get('prot', false)
+          || (nueva().prot == true && vieja().get('owner', '') == request.auth.uid);
       }
 
       allow get: if true;
@@ -26,15 +49,35 @@ service cloud.firestore {
       allow create: if request.auth != null && id.size() >= 20 && bienFormada()
                     && nueva().owner == request.auth.uid;
 
-      // Cualquiera con el link puede editar, pero no cambiar el dueño ni borrar renglones del historial.
-      allow update: if request.auth != null && bienFormada()
+      // Editar: no se puede cambiar el dueño ni borrar historial ni papelera.
+      allow update: if request.auth != null && bienFormada() && puedeEditar() && protOk()
                     && nueva().get('owner', null) == vieja().get('owner', null)
                     && nueva().get('created', null) == vieja().get('created', null)
-                    && nueva().get('log', []).hasAll(vieja().get('log', []));
+                    && lista(nueva(), 'log').hasAll(lista(vieja(), 'log'))
+                    && aPapelera('expenses', 'trashE')
+                    && aPapelera('members', 'trashM')
+                    && aPapelera('payments', 'trashP');
 
       // Solo el dueño puede borrarla para todos.
       allow delete: if request.auth != null && vieja().get('owner', '') == request.auth.uid;
+
+      // Quién puede editar: se anota con la clave del link para editar. Nadie más lo puede ver.
+      match /editores/{uid} {
+        allow get: if request.auth != null && request.auth.uid == uid;
+        allow create: if request.auth != null && request.auth.uid == uid
+                      && request.resource.data.keys().hasOnly(['k'])
+                      && request.resource.data.k == getAfter(/databases/$(database)/documents/claves/$(id)).data.k;
+      }
     }
+
+    // Clave del link para editar: la crea el dueño una sola vez y nadie la puede leer ni cambiar.
+    match /claves/{id} {
+      allow create: if request.auth != null
+                    && getAfter(/databases/$(database)/documents/juntadas/$(id)).data.owner == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['k'])
+                    && request.resource.data.k is string && request.resource.data.k.size() >= 20;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
