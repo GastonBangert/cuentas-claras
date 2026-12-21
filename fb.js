@@ -1,5 +1,5 @@
 // Conexión con Firebase Firestore. Si config.js no tiene datos, la app guarda solo en el navegador.
-import { CONFIG } from './config.js';
+import { CONFIG } from './config.js?v=3';
 
 const V = '13.4.0';
 if (CONFIG && CONFIG.projectId) {
