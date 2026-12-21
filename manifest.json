@@ -1,7 +1,7 @@
 {
-  "name": "Cuentas Claras",
-  "short_name": "Cuentas Claras",
-  "description": "Dividí los gastos de la juntada sin hacer cuentas.",
+  "name": "Quién Puso",
+  "short_name": "Quién Puso",
+  "description": "Cargá, dividí y a otra cosa. Los gastos de la juntada sin hacer cuentas.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
