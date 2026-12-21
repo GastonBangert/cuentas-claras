@@ -6,12 +6,23 @@ if (CONFIG && CONFIG.projectId) {
   const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
   const { initializeFirestore, persistentLocalCache, doc, setDoc, deleteDoc, onSnapshot, writeBatch, arrayUnion, arrayRemove } =
     await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+  const { getAuth, signInAnonymously } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`);
   const app = initializeApp(CONFIG);
   let db;
   try { db = initializeFirestore(app, { localCache: persistentLocalCache() }); }
   catch (e) { db = initializeFirestore(app, {}); }
+
+  // Cada dispositivo entra con un usuario anónimo (sin cuenta ni datos personales).
+  // Sirve para saber quién creó cada juntada: solo ese dispositivo puede borrarla para todos.
+  const auth = getAuth(app);
+  try {
+    await auth.authStateReady();
+    if (!auth.currentUser) await signInAnonymously(auth);
+  } catch (e) { console.error('No se pudo iniciar sesión anónima', e); }
+
   const ref = id => doc(db, 'juntadas', id);
   window.ccFB = {
+    uid: auth.currentUser ? auth.currentUser.uid : null,
     set: (id, m) => setDoc(ref(id), m),
     del: id => deleteDoc(ref(id)),
     // Aplica solo los cambios: saca los renglones viejos y suma los nuevos, sin pisar lo que cargaron otros.

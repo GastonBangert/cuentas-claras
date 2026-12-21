@@ -3,14 +3,37 @@ service cloud.firestore {
   match /databases/{database}/documents {
     // Cada juntada se abre solo con su link (id largo e imposible de adivinar).
     // Nadie puede listar las juntadas: hay que conocer el id.
+    // Cada dispositivo entra con un usuario anónimo de Firebase (sin cuenta ni datos personales).
     match /juntadas/{id} {
+      function nueva() { return request.resource.data; }
+      function vieja() { return resource.data; }
+
+      // Forma y topes de tamaño, para que nadie pueda llenar la base con basura.
+      function bienFormada() {
+        return nueva().id == id
+          && nueva().name is string && nueva().name.size() <= 100
+          && nueva().members is list && nueva().members.size() <= 60
+          && nueva().expenses is list && nueva().expenses.size() <= 1000
+          && nueva().get('settled', []) is list && nueva().get('settled', []).size() <= 500
+          && nueva().get('payments', []) is list && nueva().get('payments', []).size() <= 1000
+          && nueva().get('log', []) is list && nueva().get('log', []).size() <= 2000;
+      }
+
       allow get: if true;
       allow list: if false;
-      allow create: if id.size() >= 20 && request.resource.data.id == id
-                    && request.resource.data.members is list && request.resource.data.expenses is list;
-      allow update: if request.resource.data.id == id
-                    && request.resource.data.members is list && request.resource.data.expenses is list;
-      allow delete: if true;
+
+      // Al crearla queda registrado quién es el dueño (el dispositivo que la creó).
+      allow create: if request.auth != null && id.size() >= 20 && bienFormada()
+                    && nueva().owner == request.auth.uid;
+
+      // Cualquiera con el link puede editar, pero no cambiar el dueño ni borrar renglones del historial.
+      allow update: if request.auth != null && bienFormada()
+                    && nueva().get('owner', null) == vieja().get('owner', null)
+                    && nueva().get('created', null) == vieja().get('created', null)
+                    && nueva().get('log', []).hasAll(vieja().get('log', []));
+
+      // Solo el dueño puede borrarla para todos.
+      allow delete: if request.auth != null && vieja().get('owner', '') == request.auth.uid;
     }
     match /{document=**} {
       allow read, write: if false;
