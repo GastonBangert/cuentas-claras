@@ -1,10 +1,9 @@
-// Pegá acá el firebaseConfig de tu proyecto (Firebase > Configuración del proyecto > Tus apps > Web).
-// No es secreto: la seguridad la dan las reglas de firestore.rules.
+// Configuración pública de Firebase (no es secreta: la seguridad la dan las reglas de firestore.rules).
 export const CONFIG = {
-  // apiKey: "...",
-  // authDomain: "...",
-  // projectId: "...",
-  // storageBucket: "...",
-  // messagingSenderId: "...",
-  // appId: "..."
+  apiKey: "AIzaSyCRswqta9R-le9P8efbYbMvfBGle4XSfCY",
+  authDomain: "cuentas-claras-b532a.firebaseapp.com",
+  projectId: "cuentas-claras-b532a",
+  storageBucket: "cuentas-claras-b532a.firebasestorage.app",
+  messagingSenderId: "571918528616",
+  appId: "1:571918528616:web:397c50143484bbd79c4bdd"
 };
