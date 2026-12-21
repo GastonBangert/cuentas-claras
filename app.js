@@ -369,7 +369,7 @@ function ask({title,html,ok,danger,alt,cancel},cb){
   const first=f.querySelector('input');if(first)first.focus();
 }
 function newMeeting(){
-  ask({title:'Nueva juntada',ok:'Crear',html:`<label for="nm">Nombre de la juntada</label><input id="nm" name="name" maxlength="80" required placeholder="Ej: Asado del sábado"><label for="nd" style="margin-top:10px">Fecha</label><input id="nd" name="date" type="date" value="${today()}">`},fd=>{
+  ask({title:'Nueva juntada',ok:'Crear',html:`<label for="nm">Nombre de la juntada</label><input id="nm" name="name" maxlength="80" required placeholder="Ej: Asado del sábado"><label for="nd" style="margin-top:10px">Fecha</label><input id="nd" name="date" type="date" value="${today()}"><p class="sub" style="margin:12px 0 0">Lo que carguen se guarda en la nube y lo ve cualquiera que tenga el link. <a href="privacidad.html" target="_blank" rel="noopener" style="color:var(--acc)">Ver privacidad</a></p>`},fd=>{
     const name=String(fd.get('name')||'').trim();if(!name)return;
     const m={id:uid(),name,date:fd.get('date')||'',members:[],expenses:[],created:Date.now(),...(fb&&fb.uid?{owner:fb.uid}:{})};
     cur=m.id;render.focusMem=true;save(m,'alta','Creó la juntada "'+name+'"');

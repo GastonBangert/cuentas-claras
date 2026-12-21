@@ -1,7 +1,7 @@
 // Quién Puso: guarda la app para que abra sin conexión.
 // Los datos de las juntadas los guarda Firebase en el celular; acá solo se guarda la app.
-const CACHE = 'cc-app-v4';
-const APP = ['./', 'index.html', 'app.js?v=1', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'cc-app-v5';
+const APP = ['./', 'index.html', 'privacidad.html', 'app.js?v=2', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(APP)).then(() => self.skipWaiting()));
