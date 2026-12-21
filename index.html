@@ -64,6 +64,7 @@ h3{font-size:17px;margin:18px 0 8px}
 .bal{display:grid;grid-template-columns:7em minmax(0,1fr) 7.5em;gap:8px;align-items:center;padding:6px 0}
 .bar{height:12px;position:relative;background:var(--bg);border-radius:6px}
 .bar i{position:absolute;top:0;bottom:0;border-radius:6px}
+.cbar{background:color-mix(in srgb,var(--line) 60%,transparent)}.cbar::after{display:none}
 .bar::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px solid var(--mute)}
 .tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:12px 14px;border-radius:12px;background:var(--bg);margin-bottom:8px}
 .tr .arrow{color:var(--mint);font-weight:700}
@@ -108,7 +109,7 @@ dialog::backdrop{background:rgba(5,10,30,.55)}
       <h1>Cuentas Claras</h1>
       <p>Dividí los gastos de la juntada sin hacer cuentas.</p>
     </div>
-    <button id="newMeet">+ Nueva juntada</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="installBtn" hidden style="background:transparent;color:#fff;border-color:rgba(255,255,255,.5)">Instalar app</button><button id="newMeet">+ Nueva juntada</button></div>
   </div>
   <div class="wrap"><div class="tabs" id="tabs" style="margin-top:16px"></div><div class="status" id="status">Cargando…</div></div>
 </header>
@@ -121,6 +122,17 @@ dialog::backdrop{background:rgba(5,10,30,.55)}
 {
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CUR={ARS:'$',USD:'US$',EUR:'€',BRL:'R$',UYU:'$U',CLP:'CLP$'};
+const fmtC=(n,c)=>c&&c!=='ARS'?CUR[c]+' '+fmt(n).slice(2):fmt(n);
+// Valor en pesos de un gasto (si está en otra moneda, se usa la cotización de la juntada).
+const val=(m,x)=>x.cur&&x.cur!=='ARS'?Math.round(x.amount*((m.rates||{})[x.cur]||0)*100)/100:x.amount;
+const xAmt=(m,x)=>x.cur&&x.cur!=='ARS'?fmtC(x.amount,x.cur)+((m.rates||{})[x.cur]?' = '+fmt(val(m,x)):' (falta cotización)'):fmt(x.amount);
+const CATS=[['comida','🍖','Comida'],['bebida','🍺','Bebida'],['super','🛒','Súper'],['transporte','🚗','Transporte'],['alojamiento','🏠','Alojamiento'],['salidas','🎉','Salidas'],['otros','📦','Otros']];
+const catOf=x=>x.cat||guessCat(x.desc)||'otros',catInfo=c=>CATS.find(k=>k[0]===c)||CATS[CATS.length-1];
+// Si no eligen categoría, la adivinamos por el concepto.
+function guessCat(d){d=(d||'').toLowerCase();if(!d)return '';
+  const R=[['bebida',/birra|cerve|vino|fernet|bebida|gaseosa|coca|hielo|agua|trago|whisky|vodka|gin\b|champ|aperitivo|sidra/],['comida',/carne|asado|chori|pizza|empanada|\bpan\b|comida|helado|postre|factura|achura|pollo|verdura|ensalada|sushi|hambur|carb[oó]n|le[nñ]a|cena|almuerzo|desayuno|picada|queso|fiambre|torta/],['super',/s[uú]per|chino|almac[eé]n|mercado|kiosco|descartable|servilleta|vaso|plato/],['transporte',/nafta|combustible|gasoil|peaje|uber|taxi|cabify|didi|remis|colectivo|tren|estacionamiento|cochera|vuelo|pasaje|micro/],['alojamiento',/airbnb|hotel|caba[nñ]a|alquiler|hostel|quinta|depto|departamento|camping/],['salidas',/entrada|boliche|\bbar\b|cine|recital|show|excursi|teatro|museo/]];
+  for(const [c,r] of R)if(r.test(d))return c;return ''}
 const fmt=n=>'$ '+(Math.round(n*100)/100).toLocaleString('es-AR',{minimumFractionDigits:0,maximumFractionDigits:2});
 const uid=()=>{try{const a=new Uint8Array(15);crypto.getRandomValues(a);return [...a].map(b=>b.toString(36).padStart(2,'0')).join('').slice(0,22)}catch(e){return Date.now().toString(36)+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)}};
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
@@ -185,7 +197,7 @@ const yoKey=id=>'cc-yo-'+id;
 function whoAmI(m){try{const id=localStorage.getItem(yoKey(m.id));return m.members.find(p=>p.id===id)?.name||''}catch(e){return ''}}
 /* Guardado sin pisar a otros: en vez de reemplazar la juntada entera, se mandan solo los cambios
    (qué renglones se sacan y cuáles se agregan). Así, si dos personas cargan a la vez, quedan las dos cargas. */
-const LISTS=['members','expenses','settled','payments','log'],FIELDS=['name','date','closed'];
+const LISTS=['members','expenses','settled','payments','log'],FIELDS=['name','date','closed','rates'];
 const sj=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,y)=>(o[y]=x[y],o),{}):x);
 const plain=v=>JSON.parse(JSON.stringify(v));
 // La nube deja al final los renglones editados; "t" guarda su lugar para mostrarlos en el orden de siempre.
@@ -229,13 +241,18 @@ async function remove(id){
 /* ---------- math ---------- */
 function compute(m){
   const bal={};m.members.forEach(p=>bal[p.id]={paid:0,owe:0});
-  let total=0;
+  let total=0,missing=0;const cats={};
   m.expenses.forEach(x=>{
     const among=(x.among&&x.among.length?x.among:m.members.map(p=>p.id)).filter(id=>bal[id]);
     if(!bal[x.payer]||!among.length)return;
-    total+=x.amount;bal[x.payer].paid+=x.amount;
-    const w=id=>x.w&&x.w[id]>0?x.w[id]:1,tw=among.reduce((s,id)=>s+w(id),0);   // partes de cada uno (1 si no se indicó)
-    among.forEach(id=>bal[id].owe+=x.amount*w(id)/tw);
+    const v=val(m,x);if(!(v>0)){missing++;return}                 // en otra moneda sin cotización: no cuenta todavía
+    total+=v;bal[x.payer].paid+=v;const c=catOf(x);cats[c]=(cats[c]||0)+v;
+    const k=v/x.amount,fx=x.fx||{},fixed=among.filter(id=>fx[id]!=null),rest=among.filter(id=>fx[id]==null);
+    const w=id=>x.w&&x.w[id]>0?x.w[id]:1,tw=rest.reduce((s,id)=>s+w(id),0);   // partes de cada uno (1 si no se indicó)
+    const fsum=fixed.reduce((s,id)=>s+fx[id]*k,0);
+    fixed.forEach(id=>bal[id].owe+=fx[id]*k);                          // montos fijos
+    if(rest.length)rest.forEach(id=>bal[id].owe+=(v-fsum)*w(id)/tw);  // el resto, en partes
+    else if(fsum>0)fixed.forEach(id=>bal[id].owe+=(v-fsum)*fx[id]*k/fsum);  // redondeos
   });
   // Pagos ya hechos entre ellos: quien transfirió queda más a favor y quien recibió, menos.
   (m.payments||[]).forEach(y=>{if(bal[y.from]&&bal[y.to]){bal[y.from].sent=(bal[y.from].sent||0)+y.amount;bal[y.to].got=(bal[y.to].got||0)+y.amount}});
@@ -249,29 +266,55 @@ function compute(m){
     de[i].r-=a;cr[j].r-=a;
     if(de[i].r<0.01)i++;if(cr[j].r<0.01)j++;
   }
-  return{total,net,tr};
+  return{total,net,tr,cats,missing};
 }
 
-// "entre todos" / "entre Ana, Beto (2 partes)"
+// "entre todos" / "entre Ana, Beto (2 partes)" / "entre Ana ($ 8.000), Beto"
 function amongText(m,x){
   const nm=Object.fromEntries(m.members.map(p=>[p.id,p.name]));const ids=x.among&&x.among.length?x.among:m.members.map(p=>p.id);
-  const lbl=id=>nm[id]+(x.w&&x.w[id]>0&&x.w[id]!==1?' ('+String(x.w[id]).replace('.',',')+' partes)':'');
-  const hasW=ids.some(id=>x.w&&x.w[id]>0&&x.w[id]!==1);
-  return 'entre '+(!hasW&&!(x.among&&x.among.length&&x.among.length<m.members.length)?'todos':ids.filter(id=>nm[id]).map(lbl).join(', '));
+  const fx=x.fx||{},w=x.w||{};
+  const lbl=id=>nm[id]+(fx[id]!=null?' ('+fmtC(fx[id],x.cur)+')':w[id]>0&&w[id]!==1?' ('+String(w[id]).replace('.',',')+' partes)':'');
+  const special=ids.some(id=>fx[id]!=null||w[id]>0&&w[id]!==1);
+  return 'entre '+(!special&&!(x.among&&x.among.length&&x.among.length<m.members.length)?'todos':ids.filter(id=>nm[id]).map(lbl).join(', '));
 }
-// Casillas de "entre quiénes" con la opción de partes distintas.
-function amongBox(m,x,cls){
-  const inc=x&&x.among&&x.among.length?x.among:m.members.map(p=>p.id),w=x&&x.w||{},hasW=Object.values(w).some(v=>v!==1);
-  return `<div class="among">${m.members.map(p=>`<span class="wl"><label><input type="checkbox" class="${cls}" name="among" value="${esc(p.id)}"${inc.includes(p.id)?' checked':''}>${esc(p.name)}</label><input class="parts" name="w-${esc(p.id)}" inputmode="decimal" aria-label="Partes de ${esc(p.name)}" value="${esc(String(w[p.id]||1).replace('.',','))}"${hasW?'':' hidden'}></span>`).join('')}</div>
-  <label style="display:flex;align-items:center;gap:8px;margin-top:8px;color:var(--ink);font-size:15px"><input type="checkbox" class="wtoggle" style="width:20px;min-height:20px"${hasW?' checked':''}>Partes distintas <span class="sub">(ej: una pareja cuenta 2)</span></label>`;
+// Campos de un gasto (se usan al cargar y al editar). p = prefijo de los ids.
+function expFields(m,x,p){
+  const cur=x?x.cur||'ARS':render.lastCur||'ARS',rate=(m.rates||{})[cur]||'';
+  const inc=x&&x.among&&x.among.length?x.among:m.members.map(q=>q.id),w=x&&x.w||{},fx=x&&x.fx||{};
+  const mode=Object.keys(fx).length?'fx':Object.values(w).some(v=>v!==1)?'w':'eq';
+  const amt=x?(x.cur&&x.cur!=='ARS'?fmtC(x.amount,x.cur):fmt(x.amount)).replace(/^\S+ /,''):'';
+  return `<div class="row" style="align-items:start">
+    <div><label for="${p}Payer">Quién pagó</label><select id="${p}Payer" name="payer">${m.members.map(q=>`<option value="${esc(q.id)}"${(x?x.payer:render.lastPayer)===q.id?' selected':''}>${esc(q.name)}</option>`).join('')}</select></div>
+    <div><label for="${p}Amt">Monto</label><div style="display:flex;gap:6px"><select name="cur" class="cur" aria-label="Moneda" style="width:4.7em;flex:none;padding:0 4px">${Object.keys(CUR).map(c=>`<option value="${c}"${c===cur?' selected':''}>${CUR[c]}</option>`).join('')}</select><input id="${p}Amt" name="amount" class="amtin" inputmode="decimal" placeholder="Ej: 15.000" autocomplete="off" value="${esc(amt)}"></div><div class="sub amthint" aria-live="polite"></div></div>
+  </div>
+  <div class="ratebox" style="margin-top:8px"${cur==='ARS'?' hidden':''}><label for="${p}Rate">Cotización: 1 <span class="curlbl">${esc(cur)}</span> = $</label><input id="${p}Rate" name="rate" class="ratein" inputmode="decimal" placeholder="Ej: 1.200" value="${esc(rate?fmt(rate).slice(2):'')}"><div class="sub">Vale para todos los gastos en esta moneda de la juntada.</div></div>
+  <div class="row" style="margin-top:10px;align-items:start">
+    <div><label for="${p}Desc">Concepto (opcional)</label><input id="${p}Desc" name="desc" maxlength="80" placeholder="Ej: carne, bebidas" autocomplete="off" value="${esc(x?.desc||'')}"></div>
+    <div><label for="${p}Cat">Categoría</label><select id="${p}Cat" name="cat"><option value="">Automática</option>${CATS.map(c=>`<option value="${c[0]}"${x?.cat===c[0]?' selected':''}>${c[1]} ${c[2]}</option>`).join('')}</select></div>
+  </div>
+  <details style="margin-top:10px"${x&&(mode!=='eq'||x.among&&x.among.length)?' open':''}><summary class="sub" style="cursor:pointer">Se divide entre: <span class="amonglbl">${x?esc(amongText(m,x).slice(6)):'todos'}</span></summary>
+    <label style="margin-top:8px">Cómo se divide</label><select name="smode" class="smode"><option value="eq"${mode==='eq'?' selected':''}>En partes iguales</option><option value="w"${mode==='w'?' selected':''}>Por partes (una pareja = 2)</option><option value="fx"${mode==='fx'?' selected':''}>Con montos fijos por persona</option></select>
+    <div class="among">${m.members.map(q=>`<span class="wl"><label><input type="checkbox" class="amg" name="among" value="${esc(q.id)}"${inc.includes(q.id)?' checked':''}>${esc(q.name)}</label><input class="parts" name="w-${esc(q.id)}" inputmode="decimal" aria-label="Partes de ${esc(q.name)}" value="${esc(String(w[q.id]||1).replace('.',','))}"${mode==='w'?'':' hidden'}><input class="parts fix" name="f-${esc(q.id)}" inputmode="decimal" aria-label="Monto fijo de ${esc(q.name)}" placeholder="resto" value="${fx[q.id]!=null?esc(fmt(fx[q.id]).slice(2)):''}"${mode==='fx'?'':' hidden'}></span>`).join('')}</div>
+    <p class="note fxnote"${mode==='fx'?'':' hidden'}>Poné cuánto le toca a quien tenga un monto fijo. El resto se divide en partes iguales entre los demás marcados.</p>
+  </details>`;
 }
-// Lee las casillas y partes de un formulario; devuelve {among,w} o un mensaje de error.
-function readAmong(root,m){
-  const am=[...root.querySelectorAll('input[name=among]:checked')].map(c=>c.value);if(!am.length)return{err:'Elegí al menos una persona'};
-  const on=root.querySelector('.wtoggle')?.checked,w={};
-  if(on)for(const id of am){const v=parseNum(root.querySelector(`[name="w-${id}"]`)?.value||'1');if(!(v>0))return{err:'Las partes tienen que ser números mayores a 0'};if(v!==1)w[id]=Math.round(v*100)/100}
-  return{among:am.length===m.members.length?[]:am,...(Object.keys(w).length?{w}:{})};
+// Lee el formulario de un gasto. Devuelve los datos o {err}.
+function readExp(f,m){
+  const g=n=>f.querySelector(`[name="${n}"]`);const cur=g('cur')?.value||'ARS';
+  const a=parseNum(g('amount').value);if(!(a>0))return{err:'Poné un monto válido'};const amount=Math.round(a*100)/100;
+  let rate=null;if(cur!=='ARS'){rate=parseNum(g('rate').value);if(!(rate>0))return{err:'Poné la cotización de '+cur};rate=Math.round(rate*10000)/10000}
+  const am=[...f.querySelectorAll('input[name=among]:checked')].map(c=>c.value);if(!am.length)return{err:'Elegí al menos una persona'};
+  const mode=g('smode')?.value||'eq',w={},fx={};
+  if(mode==='w')for(const id of am){const v=parseNum(g('w-'+id)?.value||'1');if(!(v>0))return{err:'Las partes tienen que ser números mayores a 0'};if(v!==1)w[id]=Math.round(v*100)/100}
+  if(mode==='fx'){for(const id of am){const t=(g('f-'+id)?.value||'').trim();if(!t)continue;const v=parseNum(t);if(!(v>=0))return{err:'Revisá los montos fijos'};fx[id]=Math.round(v*100)/100}
+    const sum=Object.values(fx).reduce((s,v)=>s+v,0),all=am.every(id=>fx[id]!=null);
+    if(sum>amount+0.01)return{err:'Los montos fijos suman '+fmtC(sum,cur)+', más que el gasto'};
+    if(all&&Math.abs(sum-amount)>0.01)return{err:'Si todos tienen monto fijo, tienen que sumar '+fmtC(amount,cur)+' (suman '+fmtC(sum,cur)+')'}}
+  const desc=g('desc').value.trim(),cat=g('cat')?.value||'';
+  return{payer:g('payer').value,amount,desc,among:am.length===m.members.length?[]:am,...(cur!=='ARS'?{cur}:{}),...(cat?{cat}:{}),...(Object.keys(w).length?{w}:{}),...(Object.keys(fx).length?{fx}:{}),rate};
 }
+// Junta las cotizaciones nuevas en la juntada.
+const withRate=(m,cur,rate)=>cur&&cur!=='ARS'&&rate&&(m.rates||{})[cur]!==rate?{...m,rates:{...(m.rates||{}),[cur]:rate}}:m;
 
 /* ---------- render ---------- */
 function render(){
@@ -302,6 +345,9 @@ function render(){
       <div>Gasto total<b>${fmt(r.total)}</b></div>
       <div>Integrantes<b>${m.members.length}</b></div>
     </div>
+    ${(()=>{const used=[...new Set(m.expenses.map(x=>x.cur).filter(c=>c&&c!=='ARS'))];if(!used.length)return '';
+      return `<div class="sub" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">Cotización: ${used.map(c=>(m.rates||{})[c]?`1 ${esc(c)} = <b>${fmt(m.rates[c])}</b>`:`<b class="neg">falta la de ${esc(c)}</b>`).join(' · ')}${ro?'':'<button class="ghost" style="min-height:32px;padding:0 6px" data-act="rates">Cambiar</button>'}</div>`})()}
+    ${r.missing?`<p class="sub neg" style="margin:6px 0 0">Hay ${r.missing===1?'un gasto':r.missing+' gastos'} en otra moneda sin cotización: todavía no cuentan en las cuentas.</p>`:''}
   </div>
   <div class="grid">
     <div style="display:grid;gap:16px">
@@ -312,23 +358,11 @@ function render(){
       </div>
       <div class="panel">
         <h2>Gastos</h2>
-        ${ro?'':m.members.length?`<form id="addExp">
-          <div class="row" style="align-items:start">
-            <div><label for="expPayer">Quién pagó</label><select id="expPayer">${m.members.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>
-            <div><label for="expAmt">Monto</label><input id="expAmt" inputmode="decimal" placeholder="Ej: 15.000" autocomplete="off"><div class="sub" id="expAmtHint" aria-live="polite"></div></div>
-          </div>
-          <div class="row" style="margin-top:10px">
-            <div><label for="expDesc">Concepto (opcional)</label><input id="expDesc" maxlength="80" placeholder="Ej: carne, bebidas" autocomplete="off"></div>
-            <button class="pri">Cargar gasto</button>
-          </div>
-          <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Se divide entre: <span id="amongLbl">todos</span></summary>
-            ${amongBox(m,null,'amg')}
-          </details>
-        </form>`:'<p class="empty">Primero sumá a los amigos.</p>'}
+        ${ro?'':m.members.length?`<form id="addExp">${expFields(m,null,'exp')}<button class="pri" style="margin-top:12px;width:100%">Cargar gasto</button></form>`:'<p class="empty">Primero sumá a los amigos.</p>'}
         <h3>Cargados</h3>
         <ul class="list">${m.expenses.slice().reverse().map(x=>{
-          const inner=`<b>${esc(byId[x.payer]||'—')}</b> ${x.desc?'· '+esc(x.desc):''}<div class="sub">${esc(amongText(m,x))}</div>`;
-          return `<li>${ro?`<div class="grow">${inner}</div>`:`<button class="editx" title="Editar gasto" data-editexp="${esc(x.id)}">${inner}</button>`}<span class="amt">${fmt(x.amount)}</span>${ro?'':`<button class="ghost" aria-label="Borrar gasto" data-delexp="${esc(x.id)}">✕</button>`}</li>`}).join('')||'<li class="empty">Nadie cargó gastos todavía.</li>'}</ul>
+          const inner=`<span title="${esc(catInfo(catOf(x))[2])}">${catInfo(catOf(x))[1]}</span> <b>${esc(byId[x.payer]||'—')}</b> ${x.desc?'· '+esc(x.desc):''}<div class="sub">${esc(amongText(m,x))}</div>`;
+          return `<li>${ro?`<div class="grow">${inner}</div>`:`<button class="editx" title="Editar gasto" data-editexp="${esc(x.id)}">${inner}</button>`}<span class="amt"${x.cur&&x.cur!=='ARS'?' style="white-space:normal;text-align:right"':''}>${esc(xAmt(m,x))}</span>${ro?'':`<button class="ghost" aria-label="Borrar gasto" data-delexp="${esc(x.id)}">✕</button>`}</li>`}).join('')||'<li class="empty">Nadie cargó gastos todavía.</li>'}</ul>
       </div>
     </div>
     <div style="display:grid;gap:16px;align-content:start">
@@ -336,7 +370,7 @@ function render(){
         <h2>Para quedar a mano</h2>
         ${(r.tr.length?r.tr.every(t=>(m.settled||[]).includes(t.key)):(m.payments||[]).length>0)&&!ro?`<div class="allpaid"><span><b>¡Todas las transferencias están pagadas!</b></span><button class="done" data-act="finish">Finalizar</button></div>`:''}
         ${r.tr.length?r.tr.map(t=>{const pd=(m.settled||[]).includes(t.key);const al=m.members.find(p=>p.id===t.toId)?.alias;
-          return `<div class="tr${pd?' paid':''}"><b>${esc(t.from)}</b><span class="arrow">→</span><b>${esc(t.to)}</b><span class="amt">${fmt(t.amount)}</span>${al?`<div class="ali">Alias de ${esc(t.to)}: <b>${esc(al)}</b><button data-copy-alias="${esc(t.toId)}">Copiar</button></div>`:''}<div class="trb">${ro?(pd?'<span class="badge">✓ Pagado</span>':''):`<button class="${pd?'payon':'done'}" data-paytr="${esc(t.key)}">${pd?'✓ Pagado':'Marcar pagado'}</button>`}</div></div>`}).join(''):`<p class="empty">${r.total?'¡Están todos a mano! 🙌':'Cuando haya gastos, acá aparecen las transferencias.'}</p>`}
+          return `<div class="tr${pd?' paid':''}"><b>${esc(t.from)}</b><span class="arrow">→</span><b>${esc(t.to)}</b><span class="amt">${fmt(t.amount)}</span>${al?`<div class="ali">Alias de ${esc(t.to)}: <b>${esc(al)}</b><button data-copy-alias="${esc(t.toId)}">Copiar</button></div>`:''}<div class="trb">${ro?(pd?'<span class="badge">✓ Pagado</span>':''):`<button class="${pd?'payon':'done'}" data-paytr="${esc(t.key)}">${pd?'✓ Pagado':'Marcar pagado'}</button>${pd?'':`<button data-askpay="${esc(t.key)}">Pedir por WhatsApp</button>`}`}</div></div>`}).join(''):`<p class="empty">${r.total?'¡Están todos a mano! 🙌':'Cuando haya gastos, acá aparecen las transferencias.'}</p>`}
         ${(m.payments||[]).length?`<h3>Pagos hechos</h3><ul class="list">${m.payments.map(y=>`<li><span class="badge">✓</span><span class="grow">${esc(byId[y.from]||'—')} → ${esc(byId[y.to]||'—')}</span><span class="amt">${fmt(y.amount)}</span>${ro?'':`<button class="ghost" data-unpay="${esc(y.id)}" title="Deshacer este pago">Deshacer</button>`}</li>`).join('')}</ul>`:''}
         ${r.total?'<div class="row" style="margin-top:6px"><button data-act="copy">Copiar resumen</button><button data-act="sharesum">Compartir por WhatsApp</button></div>':''}
         <p class="note">Se calcula con la menor cantidad de transferencias posible.</p>
@@ -346,6 +380,12 @@ function render(){
         ${r.net.map(n=>{const w=Math.abs(n.net)/maxAbs*50;const pos=n.net>=0;
           return `<div class="bal"><div><b>${esc(n.name)}</b><div class="sub">pagó ${fmt(n.paid)}</div></div><div class="bar"><i style="${pos?'left:50%':'right:50%'};width:${w}%;background:${pos?'var(--pos)':'var(--neg)'}"></i></div><div class="amt ${pos?'pos':'neg'}" style="text-align:right">${n.net>0?'+':''}${fmt(n.net)}<div class="sub" style="font-weight:400">${n.net>0.009?'le deben':n.net<-0.009?'tiene que poner':'a mano'}</div></div></div>`}).join('')||'<p class="empty">Sin integrantes.</p>'}
       </div>
+      ${r.total?`<div class="panel">
+        <h2>En qué se gastó</h2>
+        ${Object.entries(r.cats).sort((a,b)=>b[1]-a[1]).map(([c,v])=>{const k=catInfo(c),pc=v/r.total*100;
+          return `<div class="bal" style="grid-template-columns:8.5em minmax(0,1fr) 6.5em"><div>${k[1]} <b>${esc(k[2])}</b></div><div class="bar cbar"><i style="left:0;width:${pc}%;background:var(--acc)"></i></div><div class="amt" style="text-align:right">${fmt(v)}<div class="sub" style="font-weight:400">${Math.round(pc)}%</div></div></div>`}).join('')}
+        <p class="note">Por persona: ${fmt(r.total/Math.max(1,m.members.length))} en promedio. Tocá un gasto para cambiarle la categoría.</p>
+      </div>`:''}
       <div class="panel">
         <h2>Historial de cambios</h2>
         ${m.members.length&&!ro?`<div class="row" style="margin-bottom:8px"><div><label for="yo">¿Quién sos? (para el historial)</label><select id="yo"><option value="">Elegí tu nombre</option>${m.members.map(p=>`<option value="${esc(p.id)}"${(()=>{try{return localStorage.getItem(yoKey(m.id))===p.id}catch(e){return false}})()?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div></div>`:''}
@@ -355,7 +395,7 @@ function render(){
   </div>`;
   const f=$('memName');if(render.focusMem){f.focus();render.focusMem=false}
   if(focus===m.id&&!render.claimNext)setTimeout(()=>askWho(m),400);
-  if(render.focusAmt&&$('expAmt')){$('expAmt').focus();render.focusAmt=false;if(render.lastPayer)$('expPayer').value=render.lastPayer}
+  if(render.focusAmt&&$('expAmt')){$('expAmt').focus();render.focusAmt=false}
 }
 
 /* ---------- integrantes ---------- */
@@ -367,7 +407,7 @@ function addMember(m,p){
   if(!shared.length)return done({...m,members:[...m.members,p]});
   const ids=m.members.map(q=>q.id);
   ask({title:'¿'+p.name+' participa de lo ya cargado?',ok:'Sí, de todo',alt:'No, solo de lo nuevo',cancel:false,
-    html:`<p class="sub">Hay ${shared.length===1?'un gasto':shared.length+' gastos'} "entre todos" (${fmt(shared.reduce((s,x)=>s+x.amount,0))}). Si ${esc(p.name)} llegó más tarde, elegí "solo de lo nuevo" y esos gastos quedan entre los que ya estaban.</p>`},
+    html:`<p class="sub">Hay ${shared.length===1?'un gasto':shared.length+' gastos'} "entre todos" (${fmt(shared.reduce((s,x)=>s+val(m,x),0))}). Si ${esc(p.name)} llegó más tarde, elegí "solo de lo nuevo" y esos gastos quedan entre los que ya estaban.</p>`},
     (fd,v)=>done({...m,members:[...m.members,p],expenses:v==='alt'?m.expenses.map(x=>!x.among||!x.among.length?{...x,among:ids}:x):m.expenses}));
 }
 // Al abrir el link de una juntada, preguntamos quién es para que el historial tenga su nombre.
@@ -418,12 +458,16 @@ document.addEventListener('click',e=>{
     if(isOwner(m))return ask({title:'¿Borrar "'+m.name+'"?',ok:'Borrar para todos',danger:1,alt:fb?'Solo quitar de mi lista':'',html:`<p class="sub">Se borran los amigos y todos los gastos de esta juntada${fb?' para todos los que tienen el link':''}.</p>`},(fd,v)=>v==='alt'?forget(m.id):remove(m.id));
     return ask({title:'¿Quitar "'+m.name+'" de tu lista?',ok:'Quitar de mi lista',html:'<p class="sub">Deja de aparecerte en este dispositivo, pero sigue igual para los demás. Podés volver a verla abriendo el link de invitación.</p><p class="note">Solo quien creó la juntada puede borrarla para todos.</p>'},()=>forget(m.id));
   }
+  if(t.dataset.act==='rates'){const used=[...new Set(m.expenses.map(x=>x.cur).filter(c=>c&&c!=='ARS'))];
+    return ask({title:'Cotizaciones',ok:'Guardar',html:`<p class="sub">Cuántos pesos vale cada moneda en esta juntada. Se recalculan todos los gastos en esa moneda.</p>${used.map(c=>`<label for="rt-${c}" style="margin-top:10px">1 ${esc(c)} = $</label><input id="rt-${c}" name="${c}" inputmode="decimal" value="${(m.rates||{})[c]?esc(fmt(m.rates[c]).slice(2)):''}">`).join('')}`},fd=>{
+      const nr={...(m.rates||{})},ch=[];for(const c of used){const v=parseNum(fd.get(c)||'');if(v>0&&v!==nr[c]){nr[c]=Math.round(v*10000)/10000;ch.push(c+' '+fmt(nr[c]))}}
+      if(ch.length)save({...m,rates:nr},'modificación','Cambió la cotización: '+ch.join(', '))})}
   if(t.dataset.act==='finish'){const n=compute(m).tr.filter(y=>!(m.settled||[]).includes(y.key)).length;return ask({title:'¿Finalizar "'+m.name+'"?',ok:'Finalizar',html:`<p class="sub">${n?'Confirmá que ya se hicieron las '+n+' transferencias. ':''}La juntada pasa a Juntadas anteriores y queda solo para ver. Podés reabrirla cuando quieras.</p>`},()=>{save({...m,closed:Date.now()},'modificación','Finalizó la juntada');toast('¡Cuentas claras! La encontrás en Juntadas anteriores')})}
   if(t.dataset.act==='reopen')return ask({title:'¿Reabrir "'+m.name+'"?',ok:'Reabrir',html:'<p class="sub">Vuelve a las juntadas activas y se puede editar de nuevo.</p>'},()=>{view='active';cur=m.id;save({...m,closed:null},'modificación','Reabrió la juntada')});
   if(t.dataset.act==='copy'||t.dataset.act==='sharesum'){
     const r=compute(m);
     const nm=Object.fromEntries(m.members.map(p=>[p.id,p.name]));
-    const gastos=m.expenses.map(x=>`• ${nm[x.payer]||'—'} pagó ${fmt(x.amount)}${x.desc?' ('+x.desc+')':''} · ${amongText(m,x)}`).join('\n');
+    const gastos=m.expenses.map(x=>`• ${catInfo(catOf(x))[1]} ${nm[x.payer]||'—'} pagó ${xAmt(m,x)}${x.desc?' ('+x.desc+')':''} · ${amongText(m,x)}`).join('\n');
     const pagos=(m.payments||[]).map(y=>`• ${nm[y.from]||'—'} → ${nm[y.to]||'—'}: ${fmt(y.amount)} ✅`).join('\n');
     const txt=`*${m.name}*${m.date?' ('+fdate(m.date)+')':''}\nTotal: ${fmt(r.total)} · ${m.members.length} personas\nIntegrantes: ${m.members.map(p=>p.name).join(', ')}\n\n*Gastos:*\n${gastos}\n\n*Transferencias${pagos?' pendientes':''}:*\n`+(r.tr.map(x=>{const al=m.members.find(p=>p.id===x.toId)?.alias;const pd=(m.settled||[]).includes(x.key);return `• ${x.from} → ${x.to}: ${fmt(x.amount)}${al?' (alias: '+al+')':''}${pd?' ✅ pagado':''}`}).join('\n')||'¡Ninguna, están todos a mano!')+(pagos?'\n\n*Pagos hechos:*\n'+pagos:'')+'\n\nHecho con Cuentas Claras 💸';
     if(t.dataset.act==='sharesum')return share(txt);
@@ -437,6 +481,8 @@ document.addEventListener('click',e=>{
     if(!tt)return;
     return save({...m,payments:[...(m.payments||[]),{id:uid(),from:tt.fromId,to:tt.toId,amount:tt.amount,t:Date.now()}]},'alta','Marcó como pagada la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount));
   }
+  if(t.dataset.askpay){const tt=compute(m).tr.find(y=>y.key===t.dataset.askpay);if(!tt)return;const al=m.members.find(p=>p.id===tt.toId)?.alias;
+    return share(`¡Hola ${tt.from}! 👋 De "${m.name}" te toca transferirle *${fmt(tt.amount)}* a ${tt.to}${al?`\nAlias: *${al}*`:''}\nCuando lo hagas, marcalo como pagado acá 👉 ${invLink(m.id)}`)}
   if(t.dataset.unpay){const y=(m.payments||[]).find(z=>z.id===t.dataset.unpay);if(!y)return;const nm=id=>m.members.find(p=>p.id===id)?.name||'—';
     return ask({title:'¿Deshacer este pago?',ok:'Deshacer',html:`<p class="sub">${esc(nm(y.from))} → ${esc(nm(y.to))}: ${fmt(y.amount)}. La transferencia vuelve a aparecer como pendiente.</p>`},()=>save({...m,payments:m.payments.filter(z=>z.id!==y.id)},'eliminación','Deshizo el pago '+nm(y.from)+' → '+nm(y.to)+' '+fmt(y.amount)));
   }
@@ -446,14 +492,17 @@ document.addEventListener('click',e=>{
       const n=String(fd.get('name')||'').trim();if(!n)return;
       if(m.members.some(x=>x.id!==p.id&&x.name.toLowerCase()===n.toLowerCase()))return toast('Ya hay alguien con ese nombre');
       const al=String(fd.get('alias')||'').trim();const ch=[];if(n!==p.name)ch.push('nombre "'+p.name+'" → "'+n+'"');if(al!==(p.alias||''))ch.push('alias "'+(p.alias||'-')+'" → "'+(al||'-')+'"');if(ch.length)save({...m,members:m.members.map(x=>x.id===p.id?{...x,name:n,alias:al}:x)},'modificación','Editó a '+p.name+': '+ch.join(' y '))})}
-  if(t.dataset.editexp){const x=m.expenses.find(y=>y.id===t.dataset.editexp);if(!x)return;const inc=x.among&&x.among.length?x.among:m.members.map(p=>p.id);
-    return ask({title:'Editar gasto',ok:'Guardar',html:`<label for="xp">Quién pagó</label><select id="xp" name="payer">${m.members.map(p=>`<option value="${esc(p.id)}"${p.id===x.payer?' selected':''}>${esc(p.name)}</option>`).join('')}</select>
-      <label for="xa" style="margin-top:10px">Monto</label><input id="xa" name="amount" inputmode="decimal" required value="${esc(fmt(x.amount).slice(2))}"><div class="sub" id="xaHint" aria-live="polite"></div>
-      <label for="xd" style="margin-top:10px">Concepto</label><input id="xd" name="desc" maxlength="80" value="${esc(x.desc||'')}">
-      <label style="margin-top:10px">Se divide entre</label>${amongBox(m,x,'')}`},fd=>{
-      const a=parseNum(fd.get('amount'));if(!(a>0))return toast('Poné un monto válido');
-      const sel=readAmong($('dlgForm'),m);if(sel.err)return toast(sel.err);
-      const {w:_old,...base}=x;const nx={...base,payer:String(fd.get('payer')),amount:Math.round(a*100)/100,desc:String(fd.get('desc')||'').trim(),among:sel.among,...(sel.w?{w:sel.w}:{})};const nm=id=>m.members.find(p=>p.id===id)?.name||'—';const ch=[];if(nx.payer!==x.payer)ch.push('pagó '+nm(x.payer)+' → '+nm(nx.payer));if(nx.amount!==x.amount)ch.push('monto '+fmt(x.amount)+' → '+fmt(nx.amount));if(nx.desc!==(x.desc||''))ch.push('concepto "'+(x.desc||'-')+'" → "'+(nx.desc||'-')+'"');if(JSON.stringify(nx.among)!==JSON.stringify(x.among||[])||sj(nx.w||{})!==sj(x.w||{}))ch.push('cambió entre quiénes se divide');if(ch.length)save({...m,expenses:m.expenses.map(y=>y.id===x.id?nx:y)},'modificación','Editó el gasto '+(x.desc?'"'+x.desc+'" ':'')+'de '+nm(x.payer)+': '+ch.join(', '))})}
+  if(t.dataset.editexp){const x=m.expenses.find(y=>y.id===t.dataset.editexp);if(!x)return;
+    return ask({title:'Editar gasto',ok:'Guardar',html:expFields(m,x,'x')},()=>{
+      const r=readExp($('dlgForm'),m);if(r.err)return toast(r.err);const {rate,...d}=r;
+      const {w:_w,fx:_f,cur:_c,cat:_k,...base}=x;const nx={...base,...d};const nm=id=>m.members.find(p=>p.id===id)?.name||'—';const ch=[];
+      if(nx.payer!==x.payer)ch.push('pagó '+nm(x.payer)+' → '+nm(nx.payer));
+      if(nx.amount!==x.amount||(nx.cur||'ARS')!==(x.cur||'ARS'))ch.push('monto '+fmtC(x.amount,x.cur)+' → '+fmtC(nx.amount,nx.cur));
+      if(nx.desc!==(x.desc||''))ch.push('concepto "'+(x.desc||'-')+'" → "'+(nx.desc||'-')+'"');
+      if((nx.cat||'')!==(x.cat||''))ch.push('categoría');
+      if(JSON.stringify(nx.among)!==JSON.stringify(x.among||[])||sj(nx.w||{})!==sj(x.w||{})||sj(nx.fx||{})!==sj(x.fx||{}))ch.push('cambió cómo se divide');
+      const mm=withRate(m,nx.cur,rate);if(mm!==m)ch.push('cotización '+nx.cur+' '+fmt(rate));
+      if(ch.length)save({...mm,expenses:m.expenses.map(y=>y.id===x.id?nx:y)},'modificación','Editó el gasto '+(x.desc?'"'+x.desc+'" ':'')+'de '+nm(x.payer)+': '+ch.join(', '))})}
   if(t.dataset.addfriend){const a=getAmigos()[t.dataset.addfriend];if(!a)return;if(m.members.some(p=>p.name.toLowerCase()===a.name.toLowerCase()))return toast('Ya está en la lista');
     return addMember(m,{id:uid(),name:a.name,pid:a.pid,...(a.alias?{alias:a.alias}:{})})}
   if(t.dataset.delmem){
@@ -462,11 +511,11 @@ document.addEventListener('click',e=>{
     if((m.payments||[]).some(y=>y.from===id||y.to===id))return ask({title:'No se puede quitar a '+p.name,ok:'Entendido',html:'<p class="sub">Tiene pagos marcados. Deshacé primero esos pagos.</p>'},()=>{});
     // Si es el único que comparte un gasto, al quitarlo ese gasto quedaría "entre todos": hay que editarlo antes.
     const solo=m.expenses.filter(x=>x.among&&x.among.length&&x.among.every(a=>a===id||!m.members.some(q=>q.id===a)));
-    if(solo.length)return ask({title:'No se puede quitar a '+p.name,ok:'Entendido',html:`<p class="sub">Es el único que comparte ${solo.length===1?'este gasto':'estos gastos'}. Edita${solo.length===1?'lo':'los'} o borra${solo.length===1?'lo':'los'} antes de quitarlo:</p><ul class="list">${solo.map(x=>`<li><span class="grow">${esc(m.members.find(q=>q.id===x.payer)?.name||'—')}${x.desc?' · '+esc(x.desc):''}</span><span class="amt">${fmt(x.amount)}</span></li>`).join('')}</ul>`},()=>{});
-    return save({...m,members:m.members.filter(x=>x.id!==id),expenses:m.expenses.map(x=>{const touches=(x.among||[]).includes(id)||x.w&&id in x.w;if(!touches)return x;const {[id]:_,...w}=x.w||{};const {w:_w,...rest}=x;return{...rest,among:(x.among||[]).filter(a=>a!==id),...(Object.keys(w).length?{w}:{})}})},'eliminación','Quitó a '+p.name);
+    if(solo.length)return ask({title:'No se puede quitar a '+p.name,ok:'Entendido',html:`<p class="sub">Es el único que comparte ${solo.length===1?'este gasto':'estos gastos'}. Edita${solo.length===1?'lo':'los'} o borra${solo.length===1?'lo':'los'} antes de quitarlo:</p><ul class="list">${solo.map(x=>`<li><span class="grow">${esc(m.members.find(q=>q.id===x.payer)?.name||'—')}${x.desc?' · '+esc(x.desc):''}</span><span class="amt">${esc(xAmt(m,x))}</span></li>`).join('')}</ul>`},()=>{});
+    return save({...m,members:m.members.filter(x=>x.id!==id),expenses:m.expenses.map(x=>{const touches=(x.among||[]).includes(id)||x.w&&id in x.w||x.fx&&id in x.fx;if(!touches)return x;const {[id]:_,...w}=x.w||{};const {[id]:_2,...fx}=x.fx||{};const {w:_w,fx:_f,...rest}=x;return{...rest,among:(x.among||[]).filter(a=>a!==id),...(Object.keys(w).length?{w}:{}),...(Object.keys(fx).length?{fx}:{})}})},'eliminación','Quitó a '+p.name);
   }
-  if(t.dataset.delexp){const x=m.expenses.find(x=>x.id===t.dataset.delexp);if(!x)return;const who=m.members.find(p=>p.id===x.payer)?.name||'—';const d=fmt(x.amount)+(x.desc?' ("'+x.desc+'")':'');
-    return ask({title:'¿Borrar este gasto?',ok:'Borrar',danger:1,html:`<p class="sub">${fmt(x.amount)}${x.desc?' · '+esc(x.desc):''}</p>`},()=>{
+  if(t.dataset.delexp){const x=m.expenses.find(x=>x.id===t.dataset.delexp);if(!x)return;const who=m.members.find(p=>p.id===x.payer)?.name||'—';const d=fmtC(x.amount,x.cur)+(x.desc?' ("'+x.desc+'")':'');
+    return ask({title:'¿Borrar este gasto?',ok:'Borrar',danger:1,html:`<p class="sub">${esc(xAmt(m,x))}${x.desc?' · '+esc(x.desc):''}</p>`},()=>{
       save({...m,expenses:m.expenses.filter(y=>y.id!==x.id)},'eliminación','Borró el gasto de '+who+' por '+d);
       toast('Gasto borrado',{label:'Deshacer',fn:()=>{const mm=meets[m.id];if(!mm||mm.expenses.some(y=>y.id===x.id))return;save({...mm,expenses:[...mm.expenses,x]},'alta','Recuperó el gasto de '+who+' por '+d)}});
     })}
@@ -481,24 +530,40 @@ document.addEventListener('submit',e=>{
     const al=($('memAlias')?.value||'').trim()||fr?.alias||'';render.focusMem=true;addMember(m,{id,name:fr?fr.name:n,pid:fr?fr.pid:id,...(al?{alias:al}:{})});
   }
   if(e.target.id==='addExp'){
-    const a=parseNum($('expAmt').value);if(!(a>0))return toast('Poné un monto válido');
-    const sel=readAmong(e.target,m);if(sel.err)return toast(sel.err);
-    render.focusAmt=true;render.lastPayer=$('expPayer').value;
-    save({...m,expenses:[...m.expenses,{id:uid(),payer:$('expPayer').value,amount:Math.round(a*100)/100,desc:$('expDesc').value.trim(),among:sel.among,...(sel.w?{w:sel.w}:{})}]},'alta','Cargó un gasto de '+(m.members.find(p=>p.id===$('expPayer').value)?.name||'—')+' por '+fmt(Math.round(a*100)/100)+($('expDesc').value.trim()?' ("'+$('expDesc').value.trim()+'")':''));
+    const r=readExp(e.target,m);if(r.err)return toast(r.err);const {rate,...d}=r;
+    render.focusAmt=true;render.lastPayer=d.payer;render.lastCur=d.cur||'ARS';
+    save({...withRate(m,d.cur,rate),expenses:[...m.expenses,{id:uid(),...d}]},'alta','Cargó un gasto de '+(m.members.find(p=>p.id===d.payer)?.name||'—')+' por '+fmtC(d.amount,d.cur)+(d.desc?' ("'+d.desc+'")':''));
   }
 });
+function amtHint(f){const h=f&&f.querySelector('.amthint');if(!h)return;
+  const v=f.querySelector('[name=amount]').value.trim(),a=parseNum(v),cur=f.querySelector('[name=cur]')?.value||'ARS',rt=parseNum(f.querySelector('[name=rate]')?.value||'');
+  h.textContent=!v?'':!(a>0)?'Monto no válido':'Se carga: '+fmtC(a,cur)+(cur!=='ARS'&&rt>0?' = '+fmt(a*rt):'');h.className='sub amthint'+(v&&!(a>0)?' neg':'')}
 document.addEventListener('input',e=>{
-  const h=$(e.target.id+'Hint');if(!h||!['expAmt','xa'].includes(e.target.id))return;
-  const v=e.target.value.trim(),a=parseNum(v);h.textContent=!v?'':a>0?'Se carga: '+fmt(a):'Monto no válido';h.className='sub'+(v&&!(a>0)?' neg':'');
+  if(e.target.classList.contains('amtin')||e.target.classList.contains('ratein'))amtHint(e.target.closest('form'));
 });
 document.addEventListener('change',e=>{
   if(e.target.id==='yo'&&cur){try{e.target.value?localStorage.setItem(yoKey(cur),e.target.value):localStorage.removeItem(yoKey(cur))}catch(x){}toast(e.target.value?'Listo, tus cambios quedan con tu nombre':'Ok');return}
-  if(e.target.classList.contains('wtoggle')){const box=e.target.closest('form');box.querySelectorAll('.parts').forEach(i=>i.hidden=!e.target.checked);return}
+  const f=e.target.closest('form');
+  if(e.target.classList.contains('cur')){const c=e.target.value,box=f.querySelector('.ratebox');box.hidden=c==='ARS';box.querySelector('.curlbl').textContent=c;
+    const r=(meets[cur]?.rates||{})[c];box.querySelector('[name=rate]').value=r?fmt(r).slice(2):'';amtHint(f);return}
+  if(e.target.classList.contains('smode')){const v=e.target.value;f.querySelectorAll('.parts').forEach(i=>i.hidden=i.classList.contains('fix')?v!=='fx':v!=='w');f.querySelector('.fxnote').hidden=v!=='fx';return}
   if(e.target.classList.contains('amg')){
-    const c=[...document.querySelectorAll('.amg')],on=c.filter(x=>x.checked);
-    $('amongLbl').textContent=on.length===c.length?'todos':on.length?on.length+' personas':'nadie';
+    const c=[...f.querySelectorAll('.amg')],on=c.filter(x=>x.checked);
+    f.querySelector('.amonglbl').textContent=on.length===c.length?'todos':on.length?on.length+' personas':'nadie';
   }
 });
+
+/* ---------- app instalable y sin señal ---------- */
+// Guarda la app en el celular para que abra aunque no haya conexión.
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn(e)));
+let installEv=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e;$('installBtn').hidden=false});
+addEventListener('appinstalled',()=>{$('installBtn').hidden=true;toast('¡Listo! Ya la tenés como app')});
+document.addEventListener('click',e=>{if(e.target.id!=='installBtn')return;
+  if(installEv){installEv.prompt();installEv.userChoice.finally(()=>{installEv=null;$('installBtn').hidden=true});return}
+  ask({title:'Instalar Cuentas Claras',ok:'Entendido',cancel:false,html:'<p class="sub">En iPhone: tocá el botón Compartir de Safari y elegí <b>Agregar a pantalla de inicio</b>.<br>En Android: abrí el menú ⋮ de Chrome y elegí <b>Instalar app</b>.</p>'},()=>{})});
+// En iPhone no hay aviso automático: mostramos el botón con instrucciones si no está instalada.
+if(/iphone|ipad/i.test(navigator.userAgent)&&!navigator.standalone)$('installBtn').hidden=false;
 
 /* ---------- boot ---------- */
 readHash();addEventListener('hashchange',()=>{readHash();if(focus)addMine(focus);render()});
@@ -513,6 +578,6 @@ const importIds=()=>{const ids=readHash.imported;if(!ids)return;readHash.importe
 importIds();addEventListener('hashchange',importIds);
 }
 </script>
-<script type="module" src="fb.js?v=5"></script>
+<script type="module" src="fb.js?v=6"></script>
 </body>
 </html>
