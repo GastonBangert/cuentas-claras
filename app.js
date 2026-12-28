@@ -31,10 +31,22 @@ let logN=15;
 const fts=t=>{const d=new Date(t);return d.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})};
 let focus=null; // juntada abierta desde un link de invitación
 const invLink=id=>location.origin+location.pathname+'#j-'+id;
+// Claves de los links para editar y marca de "puedo editar" en este dispositivo.
+const keyOf=id=>{try{return localStorage.getItem('cc-k-'+id)||''}catch(e){return ''}};
+const edOf=id=>{try{return localStorage.getItem('cc-ed-'+id)==='1'}catch(e){return false}};
+const setEd=(id,k)=>{try{if(k)localStorage.setItem('cc-k-'+id,k);localStorage.setItem('cc-ed-'+id,'1')}catch(e){}};
+const editLink=id=>keyOf(id)?invLink(id)+'.'+keyOf(id):'';
 const readHash=()=>{
-  const g=/^#m-([a-z0-9.]+)$/i.exec(location.hash);   // link con varias juntadas (pasarlas a otro celular)
-  if(g){const ids=g[1].split('.').filter(x=>/^[a-z0-9]{10,}$/i.test(x)).slice(0,200);history.replaceState(null,'',location.pathname+location.search);readHash.imported=ids;focus=null;return}
-  const h=/^#j-([a-z0-9]+)$/i.exec(location.hash);focus=h?h[1]:null};
+  const g=/^#([mn])-([a-z0-9.~]+)$/i.exec(location.hash);   // link con varias juntadas (pasarlas a otro celular)
+  if(g){const items=g[2].split('.').map(x=>x.split('~')).filter(([i,k])=>/^[a-z0-9]{10,}$/i.test(i)&&(!k||/^[a-z0-9]{20,}$/i.test(k))).slice(0,200);
+    history.replaceState(null,'',location.pathname+location.search);readHash.imported=items.map(x=>x[0]);items.forEach(([i,k])=>{if(k)(readHash.keys=readHash.keys||{})[i]=k});focus=null;return}
+  const h=/^#j-([a-z0-9]+)(?:\.([a-z0-9]{20,}))?$/i.exec(location.hash);focus=h?h[1]:null;
+  // El link para editar trae la clave: la guardamos y la sacamos de la barra de direcciones.
+  if(h&&h[2]){(readHash.keys=readHash.keys||{})[h[1]]=h[2];history.replaceState(null,'',location.pathname+location.search+'#j-'+h[1])}};
+// Con la clave de un link para editar, este dispositivo se anota como editor.
+async function joinKeys(){const ks=readHash.keys;if(!ks||!fb)return;readHash.keys=null;let ok=0;
+  for(const [id,k] of Object.entries(ks)){if(edOf(id)&&keyOf(id)===k){ok++;continue}try{await fb.join(id,k);setEd(id,k);ok++}catch(e){console.error(e);toast('Ese link para editar no es válido')}}
+  if(ok){render();if(Object.keys(ks).length===1)toast('Listo, ya podés cargar gastos')}}
 const fdate=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?m[3]+'/'+m[2]+'/'+m[1]:''};
 let fb=null, mode='local';
 const LS='cc-cache-v1', MINE='cc-mis-juntadas';
@@ -61,7 +73,7 @@ function clean(id,d){
   const arr=(v,f)=>Array.isArray(v)?v.filter(f):[];
   const rates={};if(d.rates&&typeof d.rates==='object')for(const c of Object.keys(CUR))if(okNum(d.rates[c])&&d.rates[c]>0)rates[c]=d.rates[c];
   return{...d,id,name:okStr(d.name,100)&&d.name.trim()?d.name:'Juntada',date:typeof d.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)?d.date:'',
-    members:arr(d.members,okMember),expenses:arr(d.expenses,okExpense),payments:arr(d.payments,okPayment),settled:arr(d.settled,v=>okStr(v,200)),log:arr(d.log,okLog),
+    members:arr(d.members,okMember),expenses:arr(d.expenses,okExpense),payments:arr(d.payments,okPayment),settled:arr(d.settled,v=>okStr(v,200)),log:arr(d.log,okLog),trashE:arr(d.trashE,okExpense),trashM:arr(d.trashM,okMember),trashP:arr(d.trashP,okPayment),prot:d.prot===true,
     ...(Object.keys(rates).length||d.rates?{rates}:{}),closed:okNum(d.closed)?d.closed:null};
 }
 
@@ -72,11 +84,17 @@ function loadLocal(){try{mine=(JSON.parse(localStorage.getItem(MINE)||'[]')||[])
 // Amigos frecuentes: se guardan en este dispositivo para reusarlos en todas las juntadas.
 const AMI='cc-amigos';
 function getAmigos(){try{return JSON.parse(localStorage.getItem(AMI)||'{}')||{}}catch(e){return{}}}
+// La app ya no maneja alias ni CBU: se borran los que habían quedado en este dispositivo.
+function dropAlias(){const am=getAmigos();let ch=false;for(const a of Object.values(am))if(a&&'alias' in a){delete a.alias;ch=true}if(ch)try{localStorage.setItem(AMI,JSON.stringify(am))}catch(e){}}
+dropAlias();
+// Las juntadas viejas pueden traer alias en sus integrantes y en el historial: no se muestran ni se vuelven a guardar.
+const noAlias=p=>{const {alias:_,...q}=p;return q};
+const logMsg=s=>/^Sumó a /.test(s)?s.replace(/ \(alias .*\)$/,''):/^Editó a /.test(s)?s.replace(/alias ".*" → ".*"$/,'datos de pago'):s;
 function learn(m){
   const am=getAmigos();let ch=false;
   for(const p of m.members||[]){
     const k=p.pid&&am[p.pid]?p.pid:Object.keys(am).find(x=>am[x].name.toLowerCase()===p.name.toLowerCase())||p.pid||p.id;
-    const prev=am[k]||{};const nx={pid:k,name:p.name,alias:p.alias||prev.alias||'',last:Math.max(prev.last||0,m.updated||0)};
+    const prev=am[k]||{};const nx={pid:k,name:p.name,last:Math.max(prev.last||0,m.updated||0)};
     if(JSON.stringify(prev)!==JSON.stringify(nx)){am[k]=nx;ch=true}
   }
   if(ch)try{localStorage.setItem(AMI,JSON.stringify(am))}catch(e){}
@@ -85,18 +103,19 @@ function addMine(id){if(!mine.includes(id)){mine.push(id);saveLocal()}watch(id)}
 function watch(id){
   if(!fb||subs[id])return;
   subs[id]=fb.watch(id,(data,cached)=>{
-    if(data){const c=clean(id,JSON.parse(JSON.stringify(data)));if(c){meets[id]=c;learn(c)}}
+    if(data){const c=clean(id,JSON.parse(JSON.stringify(data)));if(c){meets[id]=c;learn(c);if(c.prot&&!edOf(id)&&!watch.checked?.[id]){(watch.checked=watch.checked||{})[id]=1;fb.isEditor(id).then(y=>{if(y){setEd(id,'');render()}})}}}
     else if(!cached){delete meets[id];mine=mine.filter(x=>x!==id);if(subs[id]){subs[id]();delete subs[id]}}
     saveLocal();
     const ae=document.activeElement,dlg=$('dlg').open;
-    if(!dlg&&!(ae&&['memName','memAlias','expAmt','expDesc'].includes(ae.id)&&ae.value))render();
+    if(!dlg&&!(ae&&['memName','expAmt','expDesc'].includes(ae.id)&&ae.value))render();
   },err=>{console.error(err);toast('No se pudo leer una juntada')});
 }
 const yoKey=id=>'cc-yo-'+id;
 function whoAmI(m){try{const id=localStorage.getItem(yoKey(m.id));return m.members.find(p=>p.id===id)?.name||''}catch(e){return ''}}
 /* Guardado sin pisar a otros: en vez de reemplazar la juntada entera, se mandan solo los cambios
    (qué renglones se sacan y cuáles se agregan). Así, si dos personas cargan a la vez, quedan las dos cargas. */
-const LISTS=['members','expenses','settled','payments','log'],FIELDS=['name','date','closed','rates'];
+const LISTS=['members','expenses','settled','payments','log','trashE','trashM','trashP'],FIELDS=['name','date','closed','rates'];
+const TRASH={expenses:'trashE',members:'trashM',payments:'trashP'};
 const sj=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,y)=>(o[y]=x[y],o),{}):x);
 const plain=v=>JSON.parse(JSON.stringify(v));
 // La nube deja al final los renglones editados; "t" guarda su lugar para mostrarlos en el orden de siempre.
@@ -115,6 +134,10 @@ function changes(o,c){
 }
 async function save(m,a,msg){
   const old=meets[m.id];
+  if(old&&!canEdit(old)){toast('Esta juntada es solo para ver. Pedí el link para editar.');return}
+  const newKey=!old&&fb&&m.prot?uid()+uid():'';if(newKey)setEd(m.id,newKey);   // juntada nueva protegida: este dispositivo edita
+  // Papelera: lo que se saca (o la versión vieja de lo que se edita) queda guardado para poder recuperarlo.
+  if(old)for(const [f,tf] of Object.entries(TRASH)){const now=new Set((m[f]||[]).map(sj)),gone=(old[f]||[]).filter(x=>!now.has(sj(x)));if(gone.length)m={...m,[tf]:[...(m[tf]||old[tf]||[]),...gone.filter(x=>!(m[tf]||old[tf]||[]).some(y=>sj(y)===sj(x)))]}}
   setTimeout(()=>learn(m));
   if(a){m={...m,log:[...(m.log||[]),{t:Date.now(),who:whoAmI(m)||'Alguien',a,msg,...(fb&&fb.uid?{u:fb.uid}:{})}]}}
   m={...m,members:stamp(m.members,old&&old.members),expenses:stamp(m.expenses,old&&old.expenses)};
@@ -122,7 +145,7 @@ async function save(m,a,msg){
   if(!mine.includes(m.id))mine.push(m.id);
   saveLocal();render();
   if(fb){watch(m.id);const c=plain(m);try{
-      if(!old)await fb.set(m.id,c);
+      if(!old){if(newKey)await fb.create(m.id,c,newKey);else await fb.set(m.id,c)}
       else{const ch=changes(plain(old),c);try{await fb.apply(m.id,ch)}catch(e){if(e&&e.code==='not-found')await fb.set(m.id,c);else throw e}}
     }catch(e){toast('No se pudo guardar. Revisá la conexión.');console.error(e)}}
 }
@@ -131,6 +154,7 @@ function forget(id){
   if(subs[id]){subs[id]();delete subs[id]}saveLocal();render();
 }
 const isOwner=m=>!fb||!!(fb.uid&&m.owner===fb.uid);   // sin nube (solo este navegador) siempre se puede borrar
+const canEdit=m=>!fb||!m||!m.prot||edOf(m.id);       // juntadas protegidas: solo con el link para editar
 async function remove(id){
   delete meets[id];mine=mine.filter(x=>x!==id);if(cur===id)cur=null;saveLocal();render();
   if(subs[id]){subs[id]();delete subs[id]}
@@ -222,19 +246,18 @@ function myId(m){const id=myIdSet(m);if(id)return id;
   const names=new Set(),pids=new Set();for(const o of Object.values(meets)){const y=myIdSet(o);const p=y&&o.members.find(q=>q.id===y);if(p){names.add(p.name.trim().toLowerCase());if(p.pid)pids.add(p.pid)}}
   const c=m.members.filter(p=>p.pid&&pids.has(p.pid)||names.has(p.name.trim().toLowerCase()));return c.length===1?c[0].id:null}
 function friendBalances(){
-  const per={},noMe=[];let myAlias='';
+  const per={},noMe=[];
   for(const m of Object.values(meets).filter(m=>!m.closed)){
     const me=myId(m);if(!me){if(m.expenses.length)noMe.push(m);continue}
-    const mine=m.members.find(p=>p.id===me);if(mine.alias)myAlias=mine.alias;
     for(const t of compute(m).tr){
       if(t.fromId!==me&&t.toId!==me||(m.settled||[]).includes(t.key))continue;
       const p=m.members.find(q=>q.id===(t.fromId===me?t.toId:t.fromId));const k=p.name.trim().toLowerCase();   // la misma persona en distintas juntadas: por nombre
-      const e=per[k]=per[k]||{key:k,name:p.name,alias:'',net:0,items:[]};const amt=t.fromId===me?-t.amount:t.amount;   // + = te debe
-      e.net+=amt;if(p.alias)e.alias=p.alias;e.items.push({m,t,amt});
+      const e=per[k]=per[k]||{key:k,name:p.name,net:0,items:[]};const amt=t.fromId===me?-t.amount:t.amount;   // + = te debe
+      e.net+=amt;e.items.push({m,t,amt});
     }
   }
   const list=Object.values(per).map(e=>({...e,net:Math.round(e.net*100)/100})).sort((a,b)=>b.net-a.net);
-  return{list,noMe,myAlias};
+  return{list,noMe};
 }
 function renderSaldos(){
   const {list,noMe}=friendBalances(),inF=list.filter(e=>e.net>0).reduce((s,e)=>s+e.net,0),outF=list.filter(e=>e.net<0).reduce((s,e)=>s-e.net,0);
@@ -245,14 +268,15 @@ function renderSaldos(){
     ${list.map(e=>`<div class="tr" style="margin-top:10px">
       <b>${esc(e.name)}</b><span class="amt" style="font-size:18px;color:${e.net>0.009?'var(--pos)':e.net<-0.009?'var(--neg)':'var(--mute)'}">${e.net>0.009?'te debe '+fmt(e.net):e.net<-0.009?'le debés '+fmt(-e.net):'a mano'}</span>
       <div class="ali" style="display:block">${e.items.map(x=>`<div>${jl(x)}: ${x.amt>0?'te debe':'le debés'} ${fmt(Math.abs(x.amt))}</div>`).join('')}
-      ${e.items.length>1&&Math.abs(e.net)>0.009?`<div style="margin-top:4px">Sumando todo, ${e.net>0?esc(e.name)+' te transfiere':'le transferís'} una sola vez ${fmt(Math.abs(e.net))}.</div>`:''}
-      ${e.net<-0.009&&e.alias?`<div style="margin-top:4px">Alias de ${esc(e.name)}: <b>${esc(e.alias)}</b> <button data-copytext="${esc(e.alias)}">Copiar</button></div>`:''}</div>
+      ${e.items.length>1&&Math.abs(e.net)>0.009?`<div style="margin-top:4px">Sumando todo, ${e.net>0?esc(e.name)+' te transfiere':'le transferís'} una sola vez ${fmt(Math.abs(e.net))}.</div>`:''}</div>
       <div class="trb">${e.net>0.009?`<button data-askfriend="${esc(e.key)}">Pedir por WhatsApp</button>`:''}<button class="done" data-settlefriend="${esc(e.key)}">Marcar todo como pagado</button></div>
     </div>`).join('')||`<p class="empty">${noMe.length?'Todavía no sabemos quién sos en tus juntadas.':'No tenés nada pendiente con nadie. ¡Estás a mano! 🙌'}</p>`}
     ${noMe.length?`<p class="note">En ${noMe.length===1?'esta juntada':'estas juntadas'} no elegiste quién sos, así que no entran en la cuenta: ${noMe.map(m=>`<button class="ghost" style="min-height:32px;padding:0 4px;color:var(--acc)" data-openj="${esc(m.id)}">${esc(m.name)}</button>`).join(', ')}. Abrila y elegí tu nombre en "¿Quién sos?", abajo de todo.</p>`:''}
     <p class="note">A la misma persona la reconocemos por el nombre en cada juntada.</p>
     <button data-act="view" style="margin-top:6px">← Volver a las juntadas</button></div>`;
 }
+
+const byIdName=(m,id)=>m.members.find(p=>p.id===id)?.name||'—';
 
 /* ---------- render ---------- */
 function render(){
@@ -273,12 +297,13 @@ function render(){
   if(!cur){app.innerHTML=`<div class="panel"><h2>¿Se viene una juntada?</h2><p class="sub">Creá la reunión y sumá a los amigos. Después cargá lo que pagó cada uno y te decimos cómo quedar a mano.</p><button class="pri" data-act="new">+ Nueva juntada</button></div>`;return}
   const m=ordered(meets[cur]);const r=compute(m);
   const maxAbs=Math.max(1,...r.net.map(n=>Math.abs(n.net)));
-  const byId=Object.fromEntries(m.members.map(p=>[p.id,p.name]));const ro=!!m.closed;
-  app.innerHTML=(view==='past'&&!focus?`<button data-act="list" style="margin-bottom:12px">← Volver al listado</button>`:'')+`
+  const byId=Object.fromEntries(m.members.map(p=>[p.id,p.name]));const viewer=!canEdit(m),ro=!!m.closed||viewer;
+  app.innerHTML=(view==='past'&&!focus?`<button data-act="list" style="margin-bottom:12px">← Volver al listado</button>`:'')
+  +(viewer?`<div class="allpaid" style="margin:0 0 12px;background:color-mix(in srgb,var(--acc) 12%,transparent)"><span>👀 <b>Estás viendo esta juntada.</b> Para cargar gastos, pedile el link para editar a quien la creó.</span></div>`:'')+`
   <div class="panel" style="margin-bottom:16px">
     <div class="row" style="align-items:center">
       <div><h2 style="margin:0">${esc(m.name)}</h2><div class="sub">${esc(fdate(m.date))}</div></div>
-      <div class="acts"><button data-act="invite">Invitar</button><button data-act="rename">Editar</button><button data-act="del">${isOwner(m)?'Borrar':'Quitar de mi lista'}</button>${ro?`<button class="done" style="background:var(--pos);color:light-dark(#fff,#06281d);font-weight:700" data-act="reopen" title="Tocá para reabrir">✓ FINALIZADO</button>`:`<button class="done" data-act="finish">Finalizar</button>`}</div>
+      <div class="acts"><button data-act="invite">Invitar</button>${viewer?'':'<button data-act="rename">Editar</button>'}<button data-act="del">${isOwner(m)?'Borrar':'Quitar de mi lista'}</button>${viewer?'':m.closed?`<button class="done" style="background:var(--pos);color:light-dark(#fff,#06281d);font-weight:700" data-act="reopen" title="Tocá para reabrir">✓ FINALIZADO</button>`:`<button class="done" data-act="finish">Finalizar</button>`}</div>
     </div>
     <div class="big">
       <div>Gasto total<b>${fmt(r.total)}</b></div>
@@ -292,8 +317,8 @@ function render(){
     <div style="display:grid;gap:16px">
       <div class="panel">
         <h2>Integrantes</h2>
-        ${ro?'':`<form class="row" id="addMem"><div><label for="memName">Nombre</label><input id="memName" maxlength="40" autocomplete="off" list="amigosList" placeholder="Ej: Juan"><datalist id="amigosList">${Object.values(getAmigos()).filter(a=>!m.members.some(p=>p.name.toLowerCase()===a.name.toLowerCase())).map(a=>`<option value="${esc(a.name)}">`).join('')}</datalist></div><div><label for="memAlias">Alias o CBU (opcional)</label><input id="memAlias" maxlength="60" autocomplete="off" placeholder="Ej: juan.mp"></div><button class="pri">Sumar amigo</button></form>${(()=>{const fr=Object.values(getAmigos()).filter(a=>!m.members.some(p=>p.pid===a.pid||p.name.toLowerCase()===a.name.toLowerCase())).sort((a,b)=>(b.last||0)-(a.last||0)).slice(0,16);return fr.length?`<div class="sub" style="margin-top:12px">Amigos de otras juntadas (tocá para sumar):</div><div class="chips" style="margin-top:6px">${fr.map(a=>`<button class="fchip" data-addfriend="${esc(a.pid)}">+ ${esc(a.name)}</button>`).join('')}</div>`:''})()}`}
-        <div class="chips">${m.members.map(p=>`<span class="chip"${ro?' style="padding-right:12px"':''}>${ro?esc(p.name):`<button class="nm" title="Editar nombre y alias" data-editmem="${esc(p.id)}">${esc(p.name)}</button>`}${p.alias?`<span class="al">· ${esc(p.alias)}</span>`:''}${ro?'':`<button title="Quitar" aria-label="Quitar a ${esc(p.name)}" data-delmem="${esc(p.id)}">✕</button>`}</span>`).join('')||'<span class="empty">Sumá a los amigos que participan.</span>'}</div>
+        ${ro?'':`<form class="row" id="addMem"><div><label for="memName">Nombre</label><input id="memName" maxlength="40" autocomplete="off" list="amigosList" placeholder="Ej: Juan"><datalist id="amigosList">${Object.values(getAmigos()).filter(a=>!m.members.some(p=>p.name.toLowerCase()===a.name.toLowerCase())).map(a=>`<option value="${esc(a.name)}">`).join('')}</datalist></div><button class="pri">Sumar amigo</button></form>${(()=>{const fr=Object.values(getAmigos()).filter(a=>!m.members.some(p=>p.pid===a.pid||p.name.toLowerCase()===a.name.toLowerCase())).sort((a,b)=>(b.last||0)-(a.last||0)).slice(0,16);return fr.length?`<div class="sub" style="margin-top:12px">Amigos de otras juntadas (tocá para sumar):</div><div class="chips" style="margin-top:6px">${fr.map(a=>`<button class="fchip" data-addfriend="${esc(a.pid)}">+ ${esc(a.name)}</button>`).join('')}</div>`:''})()}`}
+        <div class="chips">${m.members.map(p=>`<span class="chip"${ro?' style="padding-right:12px"':''}>${ro?esc(p.name):`<button class="nm" title="Editar nombre" data-editmem="${esc(p.id)}">${esc(p.name)}</button>`}${ro?'':`<button title="Quitar" aria-label="Quitar a ${esc(p.name)}" data-delmem="${esc(p.id)}">✕</button>`}</span>`).join('')||'<span class="empty">Sumá a los amigos que participan.</span>'}</div>
       </div>
       <div class="panel">
         <h2>Gastos</h2>
@@ -308,8 +333,8 @@ function render(){
       <div class="panel">
         <h2>Para quedar a mano</h2>
         ${(r.tr.length?r.tr.every(t=>(m.settled||[]).includes(t.key)):(m.payments||[]).length>0)&&!ro?`<div class="allpaid"><span><b>¡Todas las transferencias están pagadas!</b></span><button class="done" data-act="finish">Finalizar</button></div>`:''}
-        ${r.tr.length?r.tr.map(t=>{const pd=(m.settled||[]).includes(t.key);const al=m.members.find(p=>p.id===t.toId)?.alias;
-          return `<div class="tr${pd?' paid':''}"><b>${esc(t.from)}</b><span class="arrow">→</span><b>${esc(t.to)}</b><span class="amt">${fmt(t.amount)}</span>${al?`<div class="ali">Alias de ${esc(t.to)}: <b>${esc(al)}</b><button data-copy-alias="${esc(t.toId)}">Copiar</button></div>`:''}<div class="trb">${ro?(pd?'<span class="badge">✓ Pagado</span>':''):`<button class="${pd?'payon':'done'}" data-paytr="${esc(t.key)}">${pd?'✓ Pagado':'Marcar pagado'}</button>${pd?'':`<button data-askpay="${esc(t.key)}">Pedir por WhatsApp</button>`}`}</div></div>`}).join(''):`<p class="empty">${r.total?'¡Están todos a mano! 🙌':'Cuando haya gastos, acá aparecen las transferencias.'}</p>`}
+        ${r.tr.length?r.tr.map(t=>{const pd=(m.settled||[]).includes(t.key);
+          return `<div class="tr${pd?' paid':''}"><b>${esc(t.from)}</b><span class="arrow">→</span><b>${esc(t.to)}</b><span class="amt">${fmt(t.amount)}</span><div class="trb">${ro?(pd?'<span class="badge">✓ Pagado</span>':''):`<button class="${pd?'payon':'done'}" data-paytr="${esc(t.key)}">${pd?'✓ Pagado':'Marcar pagado'}</button>${pd?'':`<button data-askpay="${esc(t.key)}">Pedir por WhatsApp</button>`}`}</div></div>`}).join(''):`<p class="empty">${r.total?'¡Están todos a mano! 🙌':'Cuando haya gastos, acá aparecen las transferencias.'}</p>`}
         ${(m.payments||[]).length?`<h3>Pagos hechos</h3><ul class="list">${m.payments.map(y=>`<li><span class="badge">✓</span><span class="grow">${esc(byId[y.from]||'—')} → ${esc(byId[y.to]||'—')}</span><span class="amt">${fmt(y.amount)}</span>${ro?'':`<button class="ghost" data-unpay="${esc(y.id)}" title="Deshacer este pago">Deshacer</button>`}</li>`).join('')}</ul>`:''}
         ${r.total?'<div class="row" style="margin-top:6px"><button data-act="copy">Copiar resumen</button><button data-act="sharesum">Compartir por WhatsApp</button></div>':''}
         <p class="note">Se calcula con la menor cantidad de transferencias posible.</p>
@@ -325,10 +350,20 @@ function render(){
           return `<div class="bal" style="grid-template-columns:8.5em minmax(0,1fr) 6.5em"><div>${k[1]} <b>${esc(k[2])}</b></div><div class="bar cbar"><i style="left:0;width:${pc}%;background:var(--acc)"></i></div><div class="amt" style="text-align:right">${fmt(v)}<div class="sub" style="font-weight:400">${Math.round(pc)}%</div></div></div>`}).join('')}
         <p class="note">Por persona: ${fmt(r.total/Math.max(1,m.members.length))} en promedio. Tocá un gasto para cambiarle la categoría.</p>
       </div>`:''}
+      ${(()=>{const ids=new Set(m.expenses.map(x=>x.id)),mids=new Set(m.members.map(p=>p.id)),pids=new Set((m.payments||[]).map(y=>y.id));
+        const last=(a,has)=>[...new Map((a||[]).filter(x=>!has.has(x.id)).map(x=>[x.id,x])).values()].reverse();
+        const te=last(m.trashE,ids),tm=last(m.trashM,mids),tp=last(m.trashP,pids);if(!te.length&&!tm.length&&!tp.length)return '';
+        const nm=id=>byId[id]||(m.trashM||[]).find(p=>p.id===id)?.name||'—';const rb=(k,v)=>ro?'':`<button class="ghost" data-restore="${k}:${esc(v)}">Recuperar</button>`;
+        return `<div class="panel"><details><summary style="cursor:pointer"><h2 style="display:inline">🗑️ Papelera</h2> <span class="sub">(${te.length+tm.length+tp.length})</span></summary>
+          <p class="sub">Lo que se borró. Si alguien borró algo por error (o a propósito), lo podés recuperar.</p><ul class="list">
+          ${tm.map(p=>`<li><span class="grow">👤 ${esc(p.name)}</span>${rb('m',p.id)}</li>`).join('')}
+          ${te.map(x=>`<li><span class="grow">${catInfo(catOf(x))[1]} ${esc(nm(x.payer))}${x.desc?' · '+esc(x.desc):''}</span><span class="amt">${esc(xAmt(m,x))}</span>${rb('e',x.id)}</li>`).join('')}
+          ${tp.map(y=>`<li><span class="grow">✓ Pago ${esc(nm(y.from))} → ${esc(nm(y.to))}</span><span class="amt">${fmt(y.amount)}</span>${rb('p',y.id)}</li>`).join('')}
+          </ul></details></div>`})()}
       <div class="panel">
         <h2>Historial de cambios</h2>
-        ${m.members.length&&!ro?`<div class="row" style="margin-bottom:8px"><div><label for="yo">¿Quién sos? (para el historial)</label><select id="yo"><option value="">Elegí tu nombre</option>${m.members.map(p=>`<option value="${esc(p.id)}"${(()=>{try{return localStorage.getItem(yoKey(m.id))===p.id}catch(e){return false}})()?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div></div>`:''}
-        ${(m.log||[]).length?`<ul class="list log">${(m.log||[]).slice().reverse().slice(0,logN).map(l=>`<li><span class="lg ${l.a==='alta'?'pos':l.a==='eliminación'?'neg':''}">${esc(l.a)}</span><div class="grow">${esc(l.msg)}<div class="sub">${esc(l.who)} · ${esc(fts(l.t))}</div></div></li>`).join('')}</ul>${m.log.length>logN?'<button class="ghost" data-act="more">Ver más</button>':''}`:'<p class="empty">Todavía no hay cambios registrados.</p>'}
+        ${m.members.length&&!m.closed?`<div class="row" style="margin-bottom:8px"><div><label for="yo">¿Quién sos? (para el historial)</label><select id="yo"><option value="">Elegí tu nombre</option>${m.members.map(p=>`<option value="${esc(p.id)}"${(()=>{try{return localStorage.getItem(yoKey(m.id))===p.id}catch(e){return false}})()?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div></div>`:''}
+        ${(m.log||[]).length?`<ul class="list log">${(m.log||[]).slice().reverse().slice(0,logN).map(l=>`<li><span class="lg ${l.a==='alta'?'pos':l.a==='eliminación'?'neg':''}">${esc(l.a)}</span><div class="grow">${esc(logMsg(l.msg))}<div class="sub">${esc(l.who)} · ${esc(fts(l.t))}</div></div></li>`).join('')}</ul>${m.log.length>logN?'<button class="ghost" data-act="more">Ver más</button>':''}`:'<p class="empty">Todavía no hay cambios registrados.</p>'}
       </div>
     </div>
   </div>`;
@@ -341,7 +376,7 @@ function render(){
 // Si ya hay gastos "entre todos", preguntamos si el que se suma participa de ellos o solo de los nuevos.
 function addMember(m,p){
   const claim=render.claimNext;render.claimNext=false;
-  const done=mm=>{if(claim){try{localStorage.setItem(yoKey(m.id),p.id)}catch(e){}}save(mm,'alta','Sumó a '+p.name+(p.alias?' (alias '+p.alias+')':''))};
+  const done=mm=>{if(claim){try{localStorage.setItem(yoKey(m.id),p.id)}catch(e){}}save(mm,'alta','Sumó a '+p.name)};
   const shared=m.expenses.filter(x=>!x.among||!x.among.length);
   if(!shared.length)return done({...m,members:[...m.members,p]});
   const ids=m.members.map(q=>q.id);
@@ -354,7 +389,7 @@ const asked=new Set();
 function askWho(m){
   if(asked.has(m.id)||$('dlg').open||m.closed||!m.members.length)return;asked.add(m.id);
   try{if(localStorage.getItem(yoKey(m.id))||localStorage.getItem(yoKey(m.id)+'-no'))return}catch(e){return}
-  ask({title:'¿Quién sos?',ok:'Listo',alt:'No estoy en la lista',cancel:'Después',html:`<p class="sub">Así los cambios que hagas en "${esc(m.name)}" quedan con tu nombre en el historial.</p><select name="yo" aria-label="Tu nombre"><option value="">Elegí tu nombre</option>${m.members.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>`},(fd,v)=>{
+  ask({title:'¿Quién sos?',ok:'Listo',alt:canEdit(m)?'No estoy en la lista':'',cancel:'Después',html:`<p class="sub">Así los cambios que hagas en "${esc(m.name)}" quedan con tu nombre en el historial.</p><select name="yo" aria-label="Tu nombre"><option value="">Elegí tu nombre</option>${m.members.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>`},(fd,v)=>{
     if(v==='alt'){render.claimNext=true;render();setTimeout(()=>{$('memName')?.focus()});toast('Sumate a la lista con tu nombre');return}
     const id=String(fd.get('yo')||'');if(!id)return;try{localStorage.setItem(yoKey(m.id),id)}catch(e){}render();toast('Listo, tus cambios quedan con tu nombre');
   });
@@ -371,7 +406,7 @@ function ask({title,html,ok,danger,alt,cancel},cb){
 function newMeeting(){
   ask({title:'Nueva juntada',ok:'Crear',html:`<label for="nm">Nombre de la juntada</label><input id="nm" name="name" maxlength="80" required placeholder="Ej: Asado del sábado"><label for="nd" style="margin-top:10px">Fecha</label><input id="nd" name="date" type="date" value="${today()}"><p class="sub" style="margin:12px 0 0">Lo que carguen se guarda en la nube y lo ve cualquiera que tenga el link. <a href="privacidad.html" target="_blank" rel="noopener" style="color:var(--acc)">Ver privacidad</a></p>`},fd=>{
     const name=String(fd.get('name')||'').trim();if(!name)return;
-    const m={id:uid(),name,date:fd.get('date')||'',members:[],expenses:[],created:Date.now(),...(fb&&fb.uid?{owner:fb.uid}:{})};
+    const m={id:uid(),name,date:fd.get('date')||'',members:[],expenses:[],created:Date.now(),...(fb&&fb.uid?{owner:fb.uid,prot:true}:{})};
     cur=m.id;render.focusMem=true;save(m,'alta','Creó la juntada "'+name+'"');
   });
 }
@@ -388,16 +423,15 @@ document.addEventListener('click',e=>{
   if(t.dataset.act==='view'){view=view==='active'?'past':'active';cur=null;render();return}
   if(t.dataset.act==='saldos'){view='saldos';cur=null;render();scrollTo(0,0);return}
   if(t.dataset.openj){const mm=meets[t.dataset.openj];if(!mm)return;view=mm.closed?'past':'active';cur=mm.id;render();scrollTo(0,0);return}
-  if(t.dataset.copytext){navigator.clipboard.writeText(t.dataset.copytext).then(()=>toast('Copiado'),()=>toast('No se pudo copiar'));return}
-  if(t.dataset.askfriend||t.dataset.settlefriend){const {list,myAlias}=friendBalances(),e=list.find(x=>x.key===(t.dataset.askfriend||t.dataset.settlefriend));if(!e)return;
-    if(t.dataset.askfriend)return share(`¡Hola ${e.name}! 👋 Sumando nuestras juntadas te toca transferirme *${fmt(e.net)}*:\n`+e.items.map(x=>`• ${x.m.name}: ${x.amt>0?'me debés':'te debo'} ${fmt(Math.abs(x.amt))}`).join('\n')+(myAlias?`\nMi alias: *${myAlias}*`:''));
+  if(t.dataset.askfriend||t.dataset.settlefriend){const {list}=friendBalances(),e=list.find(x=>x.key===(t.dataset.askfriend||t.dataset.settlefriend));if(!e)return;
+    if(t.dataset.askfriend)return share(`¡Hola ${e.name}! 👋 Sumando nuestras juntadas te toca transferirme *${fmt(e.net)}*:\n`+e.items.map(x=>`• ${x.m.name}: ${x.amt>0?'me debés':'te debo'} ${fmt(Math.abs(x.amt))}`).join('\n'));
     return ask({title:'¿Ya quedaron a mano con '+e.name+'?',ok:'Marcar todo pagado',html:`<p class="sub">Se marcan como pagadas estas transferencias en cada juntada:</p><ul class="list">${e.items.map(x=>`<li><span class="grow">${esc(x.m.name)}: ${esc(x.t.from)} → ${esc(x.t.to)}</span><span class="amt">${fmt(x.t.amount)}</span></li>`).join('')}</ul>`},()=>{
-      for(const x of e.items){const mm=meets[x.m.id];if(!mm)continue;const tt=compute(mm).tr.find(y=>y.key===x.t.key);if(!tt)continue;
+      let skip=0;for(const x of e.items){const mm=meets[x.m.id];if(!mm)continue;if(!canEdit(mm)){skip++;continue}const tt=compute(mm).tr.find(y=>y.key===x.t.key);if(!tt)continue;
         save({...mm,payments:[...(mm.payments||[]),{id:uid(),from:tt.fromId,to:tt.toId,amount:tt.amount,t:Date.now()}]},'alta','Marcó como pagada la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount)+' (desde Saldo con amigos)')}
-      view='saldos';render();toast('Listo, quedaron a mano con '+e.name)})}
+      view='saldos';render();toast(skip?'Hay '+skip+' juntada(s) que son solo para ver: marcalo ahí quien tenga el link para editar':'Listo, quedaron a mano con '+e.name)})}
   if(t.dataset.act==='transfer'){const ids=mine.filter(id=>meets[id]);
     if(!ids.length)return ask({title:'Todavía no tenés juntadas',ok:'Entendido',cancel:false,html:'<p class="sub">Cuando crees o abras una juntada, desde acá vas a poder pasarlas a otro celular o computadora.</p>'},()=>{});
-    const link=location.origin+location.pathname+'#m-'+ids.join('.');
+    const link=location.origin+location.pathname+'#n-'+ids.map(id=>keyOf(id)?id+'~'+keyOf(id):id).join('.');
     return ask({title:'Ver mis juntadas en otro celular',ok:'Listo',cancel:false,html:`<p class="sub">Abrí este link en el otro celular o computadora y van a aparecer tus ${ids.length} juntadas. Tenelo a mano por si cambiás de celular o se borra el navegador.</p><input readonly value="${esc(link)}" data-sel><div class="row" style="margin-top:10px"><button type="button" data-copytransfer="${esc(link)}">Copiar link</button></div><p class="note">Ojo: quien tenga este link puede ver y editar todas estas juntadas. Mandátelo solo a vos.</p>`},()=>{})}
   if(t.dataset.copytransfer){navigator.clipboard.writeText(t.dataset.copytransfer).then(()=>toast('Link copiado'),()=>toast('No se pudo copiar'));return}
   const m=ordered(meets[cur]);if(!m)return;
@@ -417,29 +451,43 @@ document.addEventListener('click',e=>{
     const nm=Object.fromEntries(m.members.map(p=>[p.id,p.name]));
     const gastos=m.expenses.map(x=>`• ${catInfo(catOf(x))[1]} ${nm[x.payer]||'—'} pagó ${xAmt(m,x)}${x.desc?' ('+x.desc+')':''} · ${amongText(m,x)}`).join('\n');
     const pagos=(m.payments||[]).map(y=>`• ${nm[y.from]||'—'} → ${nm[y.to]||'—'}: ${fmt(y.amount)} ✅`).join('\n');
-    const txt=`*${m.name}*${m.date?' ('+fdate(m.date)+')':''}\nTotal: ${fmt(r.total)} · ${m.members.length} personas\nIntegrantes: ${m.members.map(p=>p.name).join(', ')}\n\n*Gastos:*\n${gastos}\n\n*Transferencias${pagos?' pendientes':''}:*\n`+(r.tr.map(x=>{const al=m.members.find(p=>p.id===x.toId)?.alias;const pd=(m.settled||[]).includes(x.key);return `• ${x.from} → ${x.to}: ${fmt(x.amount)}${al?' (alias: '+al+')':''}${pd?' ✅ pagado':''}`}).join('\n')||'¡Ninguna, están todos a mano!')+(pagos?'\n\n*Pagos hechos:*\n'+pagos:'')+'\n\nHecho con Quién Puso 💸';
+    const txt=`*${m.name}*${m.date?' ('+fdate(m.date)+')':''}\nTotal: ${fmt(r.total)} · ${m.members.length} personas\nIntegrantes: ${m.members.map(p=>p.name).join(', ')}\n\n*Gastos:*\n${gastos}\n\n*Transferencias${pagos?' pendientes':''}:*\n`+(r.tr.map(x=>{const pd=(m.settled||[]).includes(x.key);return `• ${x.from} → ${x.to}: ${fmt(x.amount)}${pd?' ✅ pagado':''}`}).join('\n')||'¡Ninguna, están todos a mano!')+(pagos?'\n\n*Pagos hechos:*\n'+pagos:'')+'\n\nHecho con Quién Puso 💸';
     if(t.dataset.act==='sharesum')return share(txt);
     navigator.clipboard.writeText(txt).then(()=>toast('Resumen copiado'),()=>toast('No se pudo copiar'));return;
   }
-  if(t.dataset.act==='invite'){const link=invLink(m.id);
-    return ask({title:'Invitar a "'+m.name+'"',ok:'Listo',html:`<p class="sub">Mandá este link a los amigos de la juntada. Al abrirlo ven directo esta juntada y pueden cargar sus gastos.</p><input readonly value="${esc(link)}" data-sel><div class="row" style="margin-top:10px"><button type="button" data-copyinv="link">Copiar link</button><button type="button" data-copyinv="msg">Copiar invitación</button><button type="button" data-copyinv="share">Compartir por WhatsApp</button></div><p class="note">No necesitan cuenta ni instalar nada. Cualquiera que tenga este link puede ver y editar esta juntada, así que mandalo solo al grupo.</p>`},()=>{})}
+  if(t.dataset.act==='invite'){const vl=invLink(m.id),el=editLink(m.id),btns=w=>`<div class="row" style="margin-top:8px"><button type="button" data-copyinv="${w}-link">Copiar link</button><button type="button" data-copyinv="${w}-share">Compartir por WhatsApp</button></div>`;
+    if(fb&&m.prot&&!canEdit(m))return ask({title:'Invitar a "'+m.name+'"',ok:'Listo',cancel:false,html:`<p class="sub">Este es el link para <b>ver</b> la juntada. Lo podés reenviar tranquilo: con él no se puede cambiar nada.</p><input readonly value="${esc(vl)}" data-sel>${btns('v')}`},()=>{});
+    if(fb&&m.prot&&el)return ask({title:'Invitar a "'+m.name+'"',ok:'Listo',cancel:false,html:`<p class="sub"><b>✏️ Para cargar gastos:</b> mandalo solo al grupo de la juntada.</p><input readonly value="${esc(el)}" data-sel>${btns('e')}<p class="sub" style="margin-top:16px"><b>👀 Solo para ver:</b> se puede reenviar a cualquiera, no deja cambiar nada.</p><input readonly value="${esc(vl)}" data-sel>${btns('v')}`},()=>{});
+    if(fb&&m.prot)return ask({title:'Invitar a "'+m.name+'"',ok:'Listo',cancel:false,html:`<p class="sub">Desde este dispositivo podés editar, pero no tenemos guardado el link para editar. Pediselo a quien creó la juntada. Este es el link para ver:</p><input readonly value="${esc(vl)}" data-sel>${btns('v')}`},()=>{});
+    if(fb&&isOwner(m)&&m.owner)return ask({title:'Invitar a "'+m.name+'"',ok:'Proteger y crear links',alt:'Seguir sin proteger',html:`<p class="sub">Esta juntada es de antes: cualquiera con el link puede editarla. Te recomendamos protegerla: se crea un <b>link para editar</b> (para el grupo) y otro <b>solo para ver</b>. El link viejo pasa a ser solo para ver.</p>`},(fd,v)=>{
+      if(v==='alt')return ask({title:'Invitar a "'+m.name+'"',ok:'Listo',cancel:false,html:`<p class="sub">Cualquiera con este link puede ver y editar la juntada. Mandalo solo al grupo.</p><input readonly value="${esc(vl)}" data-sel>${btns('v')}`},()=>{});
+      const k=uid()+uid();fb.protect(m.id,k).then(()=>{setEd(m.id,k);meets[m.id]={...meets[m.id],prot:true};render();toast('Listo, la juntada quedó protegida');setTimeout(()=>$('app').querySelector('[data-act=invite]')?.click(),300)},e=>{console.error(e);toast('No se pudo proteger. Revisá la conexión.')})});
+    return ask({title:'Invitar a "'+m.name+'"',ok:'Listo',html:`<p class="sub">Mandá este link a los amigos de la juntada. Al abrirlo ven directo esta juntada y pueden cargar sus gastos.</p><input readonly value="${esc(vl)}" data-sel>${btns('v')}<p class="note">${fb?'Esta juntada es de antes: cualquiera que tenga este link puede editarla, así que mandalo solo al grupo.':'No necesitan cuenta ni instalar nada.'}</p>`},()=>{})}
+  if(t.dataset.copyinv&&t.dataset.copyinv.includes('-')){const [w,how]=t.dataset.copyinv.split('-');const link=w==='e'?editLink(m.id):invLink(m.id);
+    const txt=how==='link'?link:w==='e'?`¡Hola! Armé "${m.name}"${m.date?' ('+fdate(m.date)+')':''} en Quién Puso para dividir los gastos.\nEntrá, cargá lo que pagaste y mirá cuánto te toca 👇\n${link}`:`Mirá cómo quedaron las cuentas de "${m.name}" en Quién Puso 👇\n${link}`;
+    if(how==='share')return share(txt);navigator.clipboard.writeText(txt).then(()=>toast('Link copiado'),()=>toast('No se pudo copiar'));return}
   if(t.dataset.copyinv){const link=invLink(m.id);const txt=t.dataset.copyinv==='link'?link:`¡Hola! Armé "${m.name}"${m.date?' ('+fdate(m.date)+')':''} en Quién Puso para dividir los gastos.\nEntrá, cargá lo que pagaste y mirá cuánto te toca 👇\n${link}`;if(t.dataset.copyinv==='share')return share(txt);navigator.clipboard.writeText(txt).then(()=>toast(t.dataset.copyinv==='link'?'Link copiado':'Invitación copiada'),()=>toast('No se pudo copiar'));return}
   if(t.dataset.paytr){const k=t.dataset.paytr,tt=compute(m).tr.find(y=>y.key===k);
     if((m.settled||[]).includes(k))return save({...m,settled:m.settled.filter(x=>x!==k)},'modificación','Desmarcó como pagada la transferencia '+(tt?tt.from+' → '+tt.to+' '+fmt(tt.amount):''));   // marcas viejas
     if(!tt)return;
     return save({...m,payments:[...(m.payments||[]),{id:uid(),from:tt.fromId,to:tt.toId,amount:tt.amount,t:Date.now()}]},'alta','Marcó como pagada la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount));
   }
-  if(t.dataset.askpay){const tt=compute(m).tr.find(y=>y.key===t.dataset.askpay);if(!tt)return;const al=m.members.find(p=>p.id===tt.toId)?.alias;
-    return share(`¡Hola ${tt.from}! 👋 De "${m.name}" te toca transferirle *${fmt(tt.amount)}* a ${tt.to}${al?`\nAlias: *${al}*`:''}\nCuando lo hagas, marcalo como pagado acá 👉 ${invLink(m.id)}`)}
+  if(t.dataset.askpay){const tt=compute(m).tr.find(y=>y.key===t.dataset.askpay);if(!tt)return;
+    return share(`¡Hola ${tt.from}! 👋 De "${m.name}" te toca transferirle *${fmt(tt.amount)}* a ${tt.to}\nCuando lo hagas, marcalo como pagado acá 👉 ${invLink(m.id)}`)}
+  if(t.dataset.restore){const [k,id]=t.dataset.restore.split(':');const pick=a=>[...(a||[])].reverse().find(x=>x.id===id);
+    if(k==='m'){const p=pick(m.trashM);if(!p||m.members.some(q=>q.id===id))return;return save({...m,members:[...m.members,noAlias(p)]},'alta','Recuperó a '+p.name+' de la papelera')}
+    if(k==='e'){const x=pick(m.trashE);if(!x||m.expenses.some(y=>y.id===id))return;if(!m.members.some(p=>p.id===x.payer))return toast('Primero recuperá a quien pagó ese gasto');
+      return save({...m,expenses:[...m.expenses,x]},'alta','Recuperó de la papelera el gasto de '+(byIdName(m,x.payer))+' por '+fmtC(x.amount,x.cur))}
+    if(k==='p'){const y=pick(m.trashP);if(!y||(m.payments||[]).some(z=>z.id===id))return;return save({...m,payments:[...(m.payments||[]),y]},'alta','Recuperó un pago de la papelera')}
+    return}
   if(t.dataset.unpay){const y=(m.payments||[]).find(z=>z.id===t.dataset.unpay);if(!y)return;const nm=id=>m.members.find(p=>p.id===id)?.name||'—';
     return ask({title:'¿Deshacer este pago?',ok:'Deshacer',html:`<p class="sub">${esc(nm(y.from))} → ${esc(nm(y.to))}: ${fmt(y.amount)}. La transferencia vuelve a aparecer como pendiente.</p>`},()=>save({...m,payments:m.payments.filter(z=>z.id!==y.id)},'eliminación','Deshizo el pago '+nm(y.from)+' → '+nm(y.to)+' '+fmt(y.amount)));
   }
-  if(t.dataset.copyAlias){const p=m.members.find(x=>x.id===t.dataset.copyAlias);if(p?.alias)navigator.clipboard.writeText(p.alias).then(()=>toast('Alias copiado'),()=>toast('No se pudo copiar'));return}
   if(t.dataset.editmem){const p=m.members.find(x=>x.id===t.dataset.editmem);if(!p)return;
-    return ask({title:'Editar integrante',ok:'Guardar',html:`<label for="em">Nombre</label><input id="em" name="name" maxlength="40" required value="${esc(p.name)}"><label for="ea" style="margin-top:10px">Alias o CBU</label><input id="ea" name="alias" maxlength="60" value="${esc(p.alias||'')}" placeholder="Ej: juan.mp">`},fd=>{
+    return ask({title:'Editar integrante',ok:'Guardar',html:`<label for="em">Nombre</label><input id="em" name="name" maxlength="40" required value="${esc(p.name)}">`},fd=>{
       const n=String(fd.get('name')||'').trim();if(!n)return;
       if(m.members.some(x=>x.id!==p.id&&x.name.toLowerCase()===n.toLowerCase()))return toast('Ya hay alguien con ese nombre');
-      const al=String(fd.get('alias')||'').trim();const ch=[];if(n!==p.name)ch.push('nombre "'+p.name+'" → "'+n+'"');if(al!==(p.alias||''))ch.push('alias "'+(p.alias||'-')+'" → "'+(al||'-')+'"');if(ch.length)save({...m,members:m.members.map(x=>x.id===p.id?{...x,name:n,alias:al}:x)},'modificación','Editó a '+p.name+': '+ch.join(' y '))})}
+      if(n!==p.name)save({...m,members:m.members.map(x=>x.id===p.id?{...noAlias(x),name:n}:x)},'modificación','Editó a '+p.name+': nombre "'+p.name+'" → "'+n+'"')})}
   if(t.dataset.editexp){const x=m.expenses.find(y=>y.id===t.dataset.editexp);if(!x)return;
     return ask({title:'Editar gasto',ok:'Guardar',html:expFields(m,x,'x')},()=>{
       const r=readExp($('dlgForm'),m);if(r.err)return toast(r.err);const {rate,...d}=r;
@@ -452,7 +500,7 @@ document.addEventListener('click',e=>{
       const mm=withRate(m,nx.cur,rate);if(mm!==m)ch.push('cotización '+nx.cur+' '+fmt(rate));
       if(ch.length)save({...mm,expenses:m.expenses.map(y=>y.id===x.id?nx:y)},'modificación','Editó el gasto '+(x.desc?'"'+x.desc+'" ':'')+'de '+nm(x.payer)+': '+ch.join(', '))})}
   if(t.dataset.addfriend){const a=getAmigos()[t.dataset.addfriend];if(!a)return;if(m.members.some(p=>p.name.toLowerCase()===a.name.toLowerCase()))return toast('Ya está en la lista');
-    return addMember(m,{id:uid(),name:a.name,pid:a.pid,...(a.alias?{alias:a.alias}:{})})}
+    return addMember(m,{id:uid(),name:a.name,pid:a.pid})}
   if(t.dataset.delmem){
     const id=t.dataset.delmem;const p=m.members.find(x=>x.id===id);
     if(m.expenses.some(x=>x.payer===id))return ask({title:'No se puede quitar a '+p.name,ok:'Entendido',html:'<p class="sub">Tiene gastos cargados. Borrá primero sus gastos.</p>'},()=>{});
@@ -475,7 +523,7 @@ document.addEventListener('submit',e=>{
     const n=$('memName').value.trim();if(!n)return;
     if(m.members.some(p=>p.name.toLowerCase()===n.toLowerCase()))return toast('Ya está en la lista');
     const id=uid();const fr=Object.values(getAmigos()).find(a=>a.name.toLowerCase()===n.toLowerCase());
-    const al=($('memAlias')?.value||'').trim()||fr?.alias||'';render.focusMem=true;addMember(m,{id,name:fr?fr.name:n,pid:fr?fr.pid:id,...(al?{alias:al}:{})});
+    render.focusMem=true;addMember(m,{id,name:fr?fr.name:n,pid:fr?fr.pid:id});
   }
   if(e.target.id==='addExp'){
     const r=readExp(e.target,m);if(r.err)return toast(r.err);const {rate,...d}=r;
@@ -514,12 +562,12 @@ document.addEventListener('click',e=>{if(e.target.id!=='installBtn')return;
 if(/iphone|ipad/i.test(navigator.userAgent)&&!navigator.standalone)$('installBtn').hidden=false;
 
 /* ---------- boot ---------- */
-readHash();addEventListener('hashchange',()=>{readHash();if(focus)addMine(focus);render()});
+readHash();addEventListener('hashchange',()=>{readHash();if(focus)addMine(focus);render();joinKeys()});
 meets=loadLocal();render();
 const setStatus=t=>$('status').textContent=t;
 setStatus('Guardando en este navegador');
 addEventListener('online',()=>fb&&setStatus('Guardado en la nube · sin cuenta'));addEventListener('offline',()=>setStatus('Sin conexión: se sincroniza al volver'));
-const startFb=()=>{if(fb||!window.ccFB)return;fb=window.ccFB;mode='cloud';setStatus('Guardado en la nube · sin cuenta');if(focus)addMine(focus);mine.forEach(watch)};
+const startFb=()=>{if(fb||!window.ccFB)return;fb=window.ccFB;mode='cloud';setStatus('Guardado en la nube · sin cuenta');if(focus)addMine(focus);mine.forEach(watch);joinKeys()};
 addEventListener('cc-fb-ready',startFb);startFb();
 if(focus&&!mine.includes(focus)){mine.push(focus);saveLocal()}
 const importIds=()=>{const ids=readHash.imported;if(!ids)return;readHash.imported=null;const n=ids.filter(id=>!mine.includes(id)).length;ids.forEach(id=>addMine(id));saveLocal();toast(n>1?'Se sumaron '+n+' juntadas':n?'Se sumó 1 juntada':'Ya tenías todas estas juntadas')};
