@@ -84,11 +84,17 @@ function loadLocal(){try{mine=(JSON.parse(localStorage.getItem(MINE)||'[]')||[])
 // Amigos frecuentes: se guardan en este dispositivo para reusarlos en todas las juntadas.
 const AMI='cc-amigos';
 function getAmigos(){try{return JSON.parse(localStorage.getItem(AMI)||'{}')||{}}catch(e){return{}}}
+// La app ya no maneja alias ni CBU: se borran los que habían quedado en este dispositivo.
+function dropAlias(){const am=getAmigos();let ch=false;for(const a of Object.values(am))if(a&&'alias' in a){delete a.alias;ch=true}if(ch)try{localStorage.setItem(AMI,JSON.stringify(am))}catch(e){}}
+dropAlias();
+// Las juntadas viejas pueden traer alias en sus integrantes y en el historial: no se muestran ni se vuelven a guardar.
+const noAlias=p=>{const {alias:_,...q}=p;return q};
+const logMsg=s=>/^Sumó a /.test(s)?s.replace(/ \(alias .*\)$/,''):/^Editó a /.test(s)?s.replace(/alias ".*" → ".*"$/,'datos de pago'):s;
 function learn(m){
   const am=getAmigos();let ch=false;
   for(const p of m.members||[]){
     const k=p.pid&&am[p.pid]?p.pid:Object.keys(am).find(x=>am[x].name.toLowerCase()===p.name.toLowerCase())||p.pid||p.id;
-    const prev=am[k]||{};const nx={pid:k,name:p.name,alias:p.alias||prev.alias||'',last:Math.max(prev.last||0,m.updated||0)};
+    const prev=am[k]||{};const nx={pid:k,name:p.name,last:Math.max(prev.last||0,m.updated||0)};
     if(JSON.stringify(prev)!==JSON.stringify(nx)){am[k]=nx;ch=true}
   }
   if(ch)try{localStorage.setItem(AMI,JSON.stringify(am))}catch(e){}
@@ -101,7 +107,7 @@ function watch(id){
     else if(!cached){delete meets[id];mine=mine.filter(x=>x!==id);if(subs[id]){subs[id]();delete subs[id]}}
     saveLocal();
     const ae=document.activeElement,dlg=$('dlg').open;
-    if(!dlg&&!(ae&&['memName','memAlias','expAmt','expDesc'].includes(ae.id)&&ae.value))render();
+    if(!dlg&&!(ae&&['memName','expAmt','expDesc'].includes(ae.id)&&ae.value))render();
   },err=>{console.error(err);toast('No se pudo leer una juntada')});
 }
 const yoKey=id=>'cc-yo-'+id;
@@ -240,19 +246,18 @@ function myId(m){const id=myIdSet(m);if(id)return id;
   const names=new Set(),pids=new Set();for(const o of Object.values(meets)){const y=myIdSet(o);const p=y&&o.members.find(q=>q.id===y);if(p){names.add(p.name.trim().toLowerCase());if(p.pid)pids.add(p.pid)}}
   const c=m.members.filter(p=>p.pid&&pids.has(p.pid)||names.has(p.name.trim().toLowerCase()));return c.length===1?c[0].id:null}
 function friendBalances(){
-  const per={},noMe=[];let myAlias='';
+  const per={},noMe=[];
   for(const m of Object.values(meets).filter(m=>!m.closed)){
     const me=myId(m);if(!me){if(m.expenses.length)noMe.push(m);continue}
-    const mine=m.members.find(p=>p.id===me);if(mine.alias)myAlias=mine.alias;
     for(const t of compute(m).tr){
       if(t.fromId!==me&&t.toId!==me||(m.settled||[]).includes(t.key))continue;
       const p=m.members.find(q=>q.id===(t.fromId===me?t.toId:t.fromId));const k=p.name.trim().toLowerCase();   // la misma persona en distintas juntadas: por nombre
-      const e=per[k]=per[k]||{key:k,name:p.name,alias:'',net:0,items:[]};const amt=t.fromId===me?-t.amount:t.amount;   // + = te debe
-      e.net+=amt;if(p.alias)e.alias=p.alias;e.items.push({m,t,amt});
+      const e=per[k]=per[k]||{key:k,name:p.name,net:0,items:[]};const amt=t.fromId===me?-t.amount:t.amount;   // + = te debe
+      e.net+=amt;e.items.push({m,t,amt});
     }
   }
   const list=Object.values(per).map(e=>({...e,net:Math.round(e.net*100)/100})).sort((a,b)=>b.net-a.net);
-  return{list,noMe,myAlias};
+  return{list,noMe};
 }
 function renderSaldos(){
   const {list,noMe}=friendBalances(),inF=list.filter(e=>e.net>0).reduce((s,e)=>s+e.net,0),outF=list.filter(e=>e.net<0).reduce((s,e)=>s-e.net,0);
@@ -263,8 +268,7 @@ function renderSaldos(){
     ${list.map(e=>`<div class="tr" style="margin-top:10px">
       <b>${esc(e.name)}</b><span class="amt" style="font-size:18px;color:${e.net>0.009?'var(--pos)':e.net<-0.009?'var(--neg)':'var(--mute)'}">${e.net>0.009?'te debe '+fmt(e.net):e.net<-0.009?'le debés '+fmt(-e.net):'a mano'}</span>
       <div class="ali" style="display:block">${e.items.map(x=>`<div>${jl(x)}: ${x.amt>0?'te debe':'le debés'} ${fmt(Math.abs(x.amt))}</div>`).join('')}
-      ${e.items.length>1&&Math.abs(e.net)>0.009?`<div style="margin-top:4px">Sumando todo, ${e.net>0?esc(e.name)+' te transfiere':'le transferís'} una sola vez ${fmt(Math.abs(e.net))}.</div>`:''}
-      ${e.net<-0.009&&e.alias?`<div style="margin-top:4px">Alias de ${esc(e.name)}: <b>${esc(e.alias)}</b> <button data-copytext="${esc(e.alias)}">Copiar</button></div>`:''}</div>
+      ${e.items.length>1&&Math.abs(e.net)>0.009?`<div style="margin-top:4px">Sumando todo, ${e.net>0?esc(e.name)+' te transfiere':'le transferís'} una sola vez ${fmt(Math.abs(e.net))}.</div>`:''}</div>
       <div class="trb">${e.net>0.009?`<button data-askfriend="${esc(e.key)}">Pedir por WhatsApp</button>`:''}<button class="done" data-settlefriend="${esc(e.key)}">Marcar todo como pagado</button></div>
     </div>`).join('')||`<p class="empty">${noMe.length?'Todavía no sabemos quién sos en tus juntadas.':'No tenés nada pendiente con nadie. ¡Estás a mano! 🙌'}</p>`}
     ${noMe.length?`<p class="note">En ${noMe.length===1?'esta juntada':'estas juntadas'} no elegiste quién sos, así que no entran en la cuenta: ${noMe.map(m=>`<button class="ghost" style="min-height:32px;padding:0 4px;color:var(--acc)" data-openj="${esc(m.id)}">${esc(m.name)}</button>`).join(', ')}. Abrila y elegí tu nombre en "¿Quién sos?", abajo de todo.</p>`:''}
@@ -313,8 +317,8 @@ function render(){
     <div style="display:grid;gap:16px">
       <div class="panel">
         <h2>Integrantes</h2>
-        ${ro?'':`<form class="row" id="addMem"><div><label for="memName">Nombre</label><input id="memName" maxlength="40" autocomplete="off" list="amigosList" placeholder="Ej: Juan"><datalist id="amigosList">${Object.values(getAmigos()).filter(a=>!m.members.some(p=>p.name.toLowerCase()===a.name.toLowerCase())).map(a=>`<option value="${esc(a.name)}">`).join('')}</datalist></div><div><label for="memAlias">Alias o CBU (opcional)</label><input id="memAlias" maxlength="60" autocomplete="off" placeholder="Ej: juan.mp"></div><button class="pri">Sumar amigo</button></form>${(()=>{const fr=Object.values(getAmigos()).filter(a=>!m.members.some(p=>p.pid===a.pid||p.name.toLowerCase()===a.name.toLowerCase())).sort((a,b)=>(b.last||0)-(a.last||0)).slice(0,16);return fr.length?`<div class="sub" style="margin-top:12px">Amigos de otras juntadas (tocá para sumar):</div><div class="chips" style="margin-top:6px">${fr.map(a=>`<button class="fchip" data-addfriend="${esc(a.pid)}">+ ${esc(a.name)}</button>`).join('')}</div>`:''})()}`}
-        <div class="chips">${m.members.map(p=>`<span class="chip"${ro?' style="padding-right:12px"':''}>${ro?esc(p.name):`<button class="nm" title="Editar nombre y alias" data-editmem="${esc(p.id)}">${esc(p.name)}</button>`}${p.alias?`<span class="al">· ${esc(p.alias)}</span>`:''}${ro?'':`<button title="Quitar" aria-label="Quitar a ${esc(p.name)}" data-delmem="${esc(p.id)}">✕</button>`}</span>`).join('')||'<span class="empty">Sumá a los amigos que participan.</span>'}</div>
+        ${ro?'':`<form class="row" id="addMem"><div><label for="memName">Nombre</label><input id="memName" maxlength="40" autocomplete="off" list="amigosList" placeholder="Ej: Juan"><datalist id="amigosList">${Object.values(getAmigos()).filter(a=>!m.members.some(p=>p.name.toLowerCase()===a.name.toLowerCase())).map(a=>`<option value="${esc(a.name)}">`).join('')}</datalist></div><button class="pri">Sumar amigo</button></form>${(()=>{const fr=Object.values(getAmigos()).filter(a=>!m.members.some(p=>p.pid===a.pid||p.name.toLowerCase()===a.name.toLowerCase())).sort((a,b)=>(b.last||0)-(a.last||0)).slice(0,16);return fr.length?`<div class="sub" style="margin-top:12px">Amigos de otras juntadas (tocá para sumar):</div><div class="chips" style="margin-top:6px">${fr.map(a=>`<button class="fchip" data-addfriend="${esc(a.pid)}">+ ${esc(a.name)}</button>`).join('')}</div>`:''})()}`}
+        <div class="chips">${m.members.map(p=>`<span class="chip"${ro?' style="padding-right:12px"':''}>${ro?esc(p.name):`<button class="nm" title="Editar nombre" data-editmem="${esc(p.id)}">${esc(p.name)}</button>`}${ro?'':`<button title="Quitar" aria-label="Quitar a ${esc(p.name)}" data-delmem="${esc(p.id)}">✕</button>`}</span>`).join('')||'<span class="empty">Sumá a los amigos que participan.</span>'}</div>
       </div>
       <div class="panel">
         <h2>Gastos</h2>
@@ -329,8 +333,8 @@ function render(){
       <div class="panel">
         <h2>Para quedar a mano</h2>
         ${(r.tr.length?r.tr.every(t=>(m.settled||[]).includes(t.key)):(m.payments||[]).length>0)&&!ro?`<div class="allpaid"><span><b>¡Todas las transferencias están pagadas!</b></span><button class="done" data-act="finish">Finalizar</button></div>`:''}
-        ${r.tr.length?r.tr.map(t=>{const pd=(m.settled||[]).includes(t.key);const al=m.members.find(p=>p.id===t.toId)?.alias;
-          return `<div class="tr${pd?' paid':''}"><b>${esc(t.from)}</b><span class="arrow">→</span><b>${esc(t.to)}</b><span class="amt">${fmt(t.amount)}</span>${al?`<div class="ali">Alias de ${esc(t.to)}: <b>${esc(al)}</b><button data-copy-alias="${esc(t.toId)}">Copiar</button></div>`:''}<div class="trb">${ro?(pd?'<span class="badge">✓ Pagado</span>':''):`<button class="${pd?'payon':'done'}" data-paytr="${esc(t.key)}">${pd?'✓ Pagado':'Marcar pagado'}</button>${pd?'':`<button data-askpay="${esc(t.key)}">Pedir por WhatsApp</button>`}`}</div></div>`}).join(''):`<p class="empty">${r.total?'¡Están todos a mano! 🙌':'Cuando haya gastos, acá aparecen las transferencias.'}</p>`}
+        ${r.tr.length?r.tr.map(t=>{const pd=(m.settled||[]).includes(t.key);
+          return `<div class="tr${pd?' paid':''}"><b>${esc(t.from)}</b><span class="arrow">→</span><b>${esc(t.to)}</b><span class="amt">${fmt(t.amount)}</span><div class="trb">${ro?(pd?'<span class="badge">✓ Pagado</span>':''):`<button class="${pd?'payon':'done'}" data-paytr="${esc(t.key)}">${pd?'✓ Pagado':'Marcar pagado'}</button>${pd?'':`<button data-askpay="${esc(t.key)}">Pedir por WhatsApp</button>`}`}</div></div>`}).join(''):`<p class="empty">${r.total?'¡Están todos a mano! 🙌':'Cuando haya gastos, acá aparecen las transferencias.'}</p>`}
         ${(m.payments||[]).length?`<h3>Pagos hechos</h3><ul class="list">${m.payments.map(y=>`<li><span class="badge">✓</span><span class="grow">${esc(byId[y.from]||'—')} → ${esc(byId[y.to]||'—')}</span><span class="amt">${fmt(y.amount)}</span>${ro?'':`<button class="ghost" data-unpay="${esc(y.id)}" title="Deshacer este pago">Deshacer</button>`}</li>`).join('')}</ul>`:''}
         ${r.total?'<div class="row" style="margin-top:6px"><button data-act="copy">Copiar resumen</button><button data-act="sharesum">Compartir por WhatsApp</button></div>':''}
         <p class="note">Se calcula con la menor cantidad de transferencias posible.</p>
@@ -359,7 +363,7 @@ function render(){
       <div class="panel">
         <h2>Historial de cambios</h2>
         ${m.members.length&&!m.closed?`<div class="row" style="margin-bottom:8px"><div><label for="yo">¿Quién sos? (para el historial)</label><select id="yo"><option value="">Elegí tu nombre</option>${m.members.map(p=>`<option value="${esc(p.id)}"${(()=>{try{return localStorage.getItem(yoKey(m.id))===p.id}catch(e){return false}})()?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div></div>`:''}
-        ${(m.log||[]).length?`<ul class="list log">${(m.log||[]).slice().reverse().slice(0,logN).map(l=>`<li><span class="lg ${l.a==='alta'?'pos':l.a==='eliminación'?'neg':''}">${esc(l.a)}</span><div class="grow">${esc(l.msg)}<div class="sub">${esc(l.who)} · ${esc(fts(l.t))}</div></div></li>`).join('')}</ul>${m.log.length>logN?'<button class="ghost" data-act="more">Ver más</button>':''}`:'<p class="empty">Todavía no hay cambios registrados.</p>'}
+        ${(m.log||[]).length?`<ul class="list log">${(m.log||[]).slice().reverse().slice(0,logN).map(l=>`<li><span class="lg ${l.a==='alta'?'pos':l.a==='eliminación'?'neg':''}">${esc(l.a)}</span><div class="grow">${esc(logMsg(l.msg))}<div class="sub">${esc(l.who)} · ${esc(fts(l.t))}</div></div></li>`).join('')}</ul>${m.log.length>logN?'<button class="ghost" data-act="more">Ver más</button>':''}`:'<p class="empty">Todavía no hay cambios registrados.</p>'}
       </div>
     </div>
   </div>`;
@@ -372,7 +376,7 @@ function render(){
 // Si ya hay gastos "entre todos", preguntamos si el que se suma participa de ellos o solo de los nuevos.
 function addMember(m,p){
   const claim=render.claimNext;render.claimNext=false;
-  const done=mm=>{if(claim){try{localStorage.setItem(yoKey(m.id),p.id)}catch(e){}}save(mm,'alta','Sumó a '+p.name+(p.alias?' (alias '+p.alias+')':''))};
+  const done=mm=>{if(claim){try{localStorage.setItem(yoKey(m.id),p.id)}catch(e){}}save(mm,'alta','Sumó a '+p.name)};
   const shared=m.expenses.filter(x=>!x.among||!x.among.length);
   if(!shared.length)return done({...m,members:[...m.members,p]});
   const ids=m.members.map(q=>q.id);
@@ -419,9 +423,8 @@ document.addEventListener('click',e=>{
   if(t.dataset.act==='view'){view=view==='active'?'past':'active';cur=null;render();return}
   if(t.dataset.act==='saldos'){view='saldos';cur=null;render();scrollTo(0,0);return}
   if(t.dataset.openj){const mm=meets[t.dataset.openj];if(!mm)return;view=mm.closed?'past':'active';cur=mm.id;render();scrollTo(0,0);return}
-  if(t.dataset.copytext){navigator.clipboard.writeText(t.dataset.copytext).then(()=>toast('Copiado'),()=>toast('No se pudo copiar'));return}
-  if(t.dataset.askfriend||t.dataset.settlefriend){const {list,myAlias}=friendBalances(),e=list.find(x=>x.key===(t.dataset.askfriend||t.dataset.settlefriend));if(!e)return;
-    if(t.dataset.askfriend)return share(`¡Hola ${e.name}! 👋 Sumando nuestras juntadas te toca transferirme *${fmt(e.net)}*:\n`+e.items.map(x=>`• ${x.m.name}: ${x.amt>0?'me debés':'te debo'} ${fmt(Math.abs(x.amt))}`).join('\n')+(myAlias?`\nMi alias: *${myAlias}*`:''));
+  if(t.dataset.askfriend||t.dataset.settlefriend){const {list}=friendBalances(),e=list.find(x=>x.key===(t.dataset.askfriend||t.dataset.settlefriend));if(!e)return;
+    if(t.dataset.askfriend)return share(`¡Hola ${e.name}! 👋 Sumando nuestras juntadas te toca transferirme *${fmt(e.net)}*:\n`+e.items.map(x=>`• ${x.m.name}: ${x.amt>0?'me debés':'te debo'} ${fmt(Math.abs(x.amt))}`).join('\n'));
     return ask({title:'¿Ya quedaron a mano con '+e.name+'?',ok:'Marcar todo pagado',html:`<p class="sub">Se marcan como pagadas estas transferencias en cada juntada:</p><ul class="list">${e.items.map(x=>`<li><span class="grow">${esc(x.m.name)}: ${esc(x.t.from)} → ${esc(x.t.to)}</span><span class="amt">${fmt(x.t.amount)}</span></li>`).join('')}</ul>`},()=>{
       let skip=0;for(const x of e.items){const mm=meets[x.m.id];if(!mm)continue;if(!canEdit(mm)){skip++;continue}const tt=compute(mm).tr.find(y=>y.key===x.t.key);if(!tt)continue;
         save({...mm,payments:[...(mm.payments||[]),{id:uid(),from:tt.fromId,to:tt.toId,amount:tt.amount,t:Date.now()}]},'alta','Marcó como pagada la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount)+' (desde Saldo con amigos)')}
@@ -448,7 +451,7 @@ document.addEventListener('click',e=>{
     const nm=Object.fromEntries(m.members.map(p=>[p.id,p.name]));
     const gastos=m.expenses.map(x=>`• ${catInfo(catOf(x))[1]} ${nm[x.payer]||'—'} pagó ${xAmt(m,x)}${x.desc?' ('+x.desc+')':''} · ${amongText(m,x)}`).join('\n');
     const pagos=(m.payments||[]).map(y=>`• ${nm[y.from]||'—'} → ${nm[y.to]||'—'}: ${fmt(y.amount)} ✅`).join('\n');
-    const txt=`*${m.name}*${m.date?' ('+fdate(m.date)+')':''}\nTotal: ${fmt(r.total)} · ${m.members.length} personas\nIntegrantes: ${m.members.map(p=>p.name).join(', ')}\n\n*Gastos:*\n${gastos}\n\n*Transferencias${pagos?' pendientes':''}:*\n`+(r.tr.map(x=>{const al=m.members.find(p=>p.id===x.toId)?.alias;const pd=(m.settled||[]).includes(x.key);return `• ${x.from} → ${x.to}: ${fmt(x.amount)}${al?' (alias: '+al+')':''}${pd?' ✅ pagado':''}`}).join('\n')||'¡Ninguna, están todos a mano!')+(pagos?'\n\n*Pagos hechos:*\n'+pagos:'')+'\n\nHecho con Quién Puso 💸';
+    const txt=`*${m.name}*${m.date?' ('+fdate(m.date)+')':''}\nTotal: ${fmt(r.total)} · ${m.members.length} personas\nIntegrantes: ${m.members.map(p=>p.name).join(', ')}\n\n*Gastos:*\n${gastos}\n\n*Transferencias${pagos?' pendientes':''}:*\n`+(r.tr.map(x=>{const pd=(m.settled||[]).includes(x.key);return `• ${x.from} → ${x.to}: ${fmt(x.amount)}${pd?' ✅ pagado':''}`}).join('\n')||'¡Ninguna, están todos a mano!')+(pagos?'\n\n*Pagos hechos:*\n'+pagos:'')+'\n\nHecho con Quién Puso 💸';
     if(t.dataset.act==='sharesum')return share(txt);
     navigator.clipboard.writeText(txt).then(()=>toast('Resumen copiado'),()=>toast('No se pudo copiar'));return;
   }
@@ -469,10 +472,10 @@ document.addEventListener('click',e=>{
     if(!tt)return;
     return save({...m,payments:[...(m.payments||[]),{id:uid(),from:tt.fromId,to:tt.toId,amount:tt.amount,t:Date.now()}]},'alta','Marcó como pagada la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount));
   }
-  if(t.dataset.askpay){const tt=compute(m).tr.find(y=>y.key===t.dataset.askpay);if(!tt)return;const al=m.members.find(p=>p.id===tt.toId)?.alias;
-    return share(`¡Hola ${tt.from}! 👋 De "${m.name}" te toca transferirle *${fmt(tt.amount)}* a ${tt.to}${al?`\nAlias: *${al}*`:''}\nCuando lo hagas, marcalo como pagado acá 👉 ${invLink(m.id)}`)}
+  if(t.dataset.askpay){const tt=compute(m).tr.find(y=>y.key===t.dataset.askpay);if(!tt)return;
+    return share(`¡Hola ${tt.from}! 👋 De "${m.name}" te toca transferirle *${fmt(tt.amount)}* a ${tt.to}\nCuando lo hagas, marcalo como pagado acá 👉 ${invLink(m.id)}`)}
   if(t.dataset.restore){const [k,id]=t.dataset.restore.split(':');const pick=a=>[...(a||[])].reverse().find(x=>x.id===id);
-    if(k==='m'){const p=pick(m.trashM);if(!p||m.members.some(q=>q.id===id))return;return save({...m,members:[...m.members,p]},'alta','Recuperó a '+p.name+' de la papelera')}
+    if(k==='m'){const p=pick(m.trashM);if(!p||m.members.some(q=>q.id===id))return;return save({...m,members:[...m.members,noAlias(p)]},'alta','Recuperó a '+p.name+' de la papelera')}
     if(k==='e'){const x=pick(m.trashE);if(!x||m.expenses.some(y=>y.id===id))return;if(!m.members.some(p=>p.id===x.payer))return toast('Primero recuperá a quien pagó ese gasto');
       return save({...m,expenses:[...m.expenses,x]},'alta','Recuperó de la papelera el gasto de '+(byIdName(m,x.payer))+' por '+fmtC(x.amount,x.cur))}
     if(k==='p'){const y=pick(m.trashP);if(!y||(m.payments||[]).some(z=>z.id===id))return;return save({...m,payments:[...(m.payments||[]),y]},'alta','Recuperó un pago de la papelera')}
@@ -480,12 +483,11 @@ document.addEventListener('click',e=>{
   if(t.dataset.unpay){const y=(m.payments||[]).find(z=>z.id===t.dataset.unpay);if(!y)return;const nm=id=>m.members.find(p=>p.id===id)?.name||'—';
     return ask({title:'¿Deshacer este pago?',ok:'Deshacer',html:`<p class="sub">${esc(nm(y.from))} → ${esc(nm(y.to))}: ${fmt(y.amount)}. La transferencia vuelve a aparecer como pendiente.</p>`},()=>save({...m,payments:m.payments.filter(z=>z.id!==y.id)},'eliminación','Deshizo el pago '+nm(y.from)+' → '+nm(y.to)+' '+fmt(y.amount)));
   }
-  if(t.dataset.copyAlias){const p=m.members.find(x=>x.id===t.dataset.copyAlias);if(p?.alias)navigator.clipboard.writeText(p.alias).then(()=>toast('Alias copiado'),()=>toast('No se pudo copiar'));return}
   if(t.dataset.editmem){const p=m.members.find(x=>x.id===t.dataset.editmem);if(!p)return;
-    return ask({title:'Editar integrante',ok:'Guardar',html:`<label for="em">Nombre</label><input id="em" name="name" maxlength="40" required value="${esc(p.name)}"><label for="ea" style="margin-top:10px">Alias o CBU</label><input id="ea" name="alias" maxlength="60" value="${esc(p.alias||'')}" placeholder="Ej: juan.mp">`},fd=>{
+    return ask({title:'Editar integrante',ok:'Guardar',html:`<label for="em">Nombre</label><input id="em" name="name" maxlength="40" required value="${esc(p.name)}">`},fd=>{
       const n=String(fd.get('name')||'').trim();if(!n)return;
       if(m.members.some(x=>x.id!==p.id&&x.name.toLowerCase()===n.toLowerCase()))return toast('Ya hay alguien con ese nombre');
-      const al=String(fd.get('alias')||'').trim();const ch=[];if(n!==p.name)ch.push('nombre "'+p.name+'" → "'+n+'"');if(al!==(p.alias||''))ch.push('alias "'+(p.alias||'-')+'" → "'+(al||'-')+'"');if(ch.length)save({...m,members:m.members.map(x=>x.id===p.id?{...x,name:n,alias:al}:x)},'modificación','Editó a '+p.name+': '+ch.join(' y '))})}
+      if(n!==p.name)save({...m,members:m.members.map(x=>x.id===p.id?{...noAlias(x),name:n}:x)},'modificación','Editó a '+p.name+': nombre "'+p.name+'" → "'+n+'"')})}
   if(t.dataset.editexp){const x=m.expenses.find(y=>y.id===t.dataset.editexp);if(!x)return;
     return ask({title:'Editar gasto',ok:'Guardar',html:expFields(m,x,'x')},()=>{
       const r=readExp($('dlgForm'),m);if(r.err)return toast(r.err);const {rate,...d}=r;
@@ -498,7 +500,7 @@ document.addEventListener('click',e=>{
       const mm=withRate(m,nx.cur,rate);if(mm!==m)ch.push('cotización '+nx.cur+' '+fmt(rate));
       if(ch.length)save({...mm,expenses:m.expenses.map(y=>y.id===x.id?nx:y)},'modificación','Editó el gasto '+(x.desc?'"'+x.desc+'" ':'')+'de '+nm(x.payer)+': '+ch.join(', '))})}
   if(t.dataset.addfriend){const a=getAmigos()[t.dataset.addfriend];if(!a)return;if(m.members.some(p=>p.name.toLowerCase()===a.name.toLowerCase()))return toast('Ya está en la lista');
-    return addMember(m,{id:uid(),name:a.name,pid:a.pid,...(a.alias?{alias:a.alias}:{})})}
+    return addMember(m,{id:uid(),name:a.name,pid:a.pid})}
   if(t.dataset.delmem){
     const id=t.dataset.delmem;const p=m.members.find(x=>x.id===id);
     if(m.expenses.some(x=>x.payer===id))return ask({title:'No se puede quitar a '+p.name,ok:'Entendido',html:'<p class="sub">Tiene gastos cargados. Borrá primero sus gastos.</p>'},()=>{});
@@ -521,7 +523,7 @@ document.addEventListener('submit',e=>{
     const n=$('memName').value.trim();if(!n)return;
     if(m.members.some(p=>p.name.toLowerCase()===n.toLowerCase()))return toast('Ya está en la lista');
     const id=uid();const fr=Object.values(getAmigos()).find(a=>a.name.toLowerCase()===n.toLowerCase());
-    const al=($('memAlias')?.value||'').trim()||fr?.alias||'';render.focusMem=true;addMember(m,{id,name:fr?fr.name:n,pid:fr?fr.pid:id,...(al?{alias:al}:{})});
+    render.focusMem=true;addMember(m,{id,name:fr?fr.name:n,pid:fr?fr.pid:id});
   }
   if(e.target.id==='addExp'){
     const r=readExp(e.target,m);if(r.err)return toast(r.err);const {rate,...d}=r;
