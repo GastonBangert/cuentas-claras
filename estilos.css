@@ -1,0 +1,107 @@
+/* Estilos alternativos. El clásico es el que está en index.html; acá solo va lo que cambia en cada uno. */
+
+/* ---------- selector ---------- */
+.estilos{display:grid;gap:10px;margin:14px 0 16px}
+.estilo{display:flex;align-items:center;gap:14px;text-align:left;padding:10px;line-height:1.3}
+.estilo b,.estilo .sub{display:block}
+.estilo .sub{font-weight:400}
+.estilo[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.estilo[aria-pressed=true] b::after{content:" ✓"}
+.mini{flex:none;width:76px;height:64px;border-radius:8px;overflow:hidden;display:grid;grid-template-rows:20px 14px 14px;gap:4px;padding:0 8px;border:1px solid var(--line)}
+.mini i:first-child{margin:0 -8px}
+.mini-clasico{background:#F8FAFC}.mini-clasico i{background:#fff;border:1px solid #d3dbe8;border-radius:4px}.mini-clasico i:first-child{background:#1E3A8A;border:0;border-radius:0}
+.mini-bodegon{background:repeating-linear-gradient(#a81e2b59 0 6px,#0000 6px 12px),repeating-linear-gradient(90deg,#a81e2b59 0 6px,#0000 6px 12px),#fff}.mini-bodegon i{background:#fff;border-block:1px dashed #251a1a}.mini-bodegon i:first-child{background:#A81E2B;border:0}
+.mini-fiesta{background:#FFC93C}.mini-fiesta i{background:#fff;border-radius:7px}.mini-fiesta i:first-child{margin:6px 0 0;background:#2B0B3F}.mini-fiesta i:last-child{background:#FFD3E2}
+
+/* ---------- Bodegón: mantel a cuadros y cada panel es un ticket ---------- */
+[data-estilo=bodegon]{--bg:light-dark(#f6f3f2,#1c1413);--band:light-dark(#A81E2B,#7a1420);--panel:light-dark(#fff,#2a1f1e);--ink:light-dark(#251a1a,#f5ecea);--mute:light-dark(#665555,#bda9a6);--line:light-dark(#b8a9a7,#5e4a47);--acc:light-dark(#A81E2B,#ff9a92);--pos:light-dark(#0b7045,#5fd39c);--neg:light-dark(#A81E2B,#ff9a92);--mint:light-dark(#0b7045,#5fd39c);--sq:light-dark(#a81e2b40,#a81e2b38);--cloth:light-dark(#fff,#150c0c)}
+[data-estilo=bodegon] body{font-family:"Courier Prime","Courier New",monospace;line-height:1.45;background:repeating-linear-gradient(var(--sq) 0 22px,#0000 22px 44px),repeating-linear-gradient(90deg,var(--sq) 0 22px,#0000 22px 44px),var(--cloth)}
+[data-estilo=bodegon] :is(h2,h3){font-family:inherit;text-transform:uppercase;line-height:1.2}
+[data-estilo=bodegon] .panel h2{text-align:center;font-size:21px}
+[data-estilo=bodegon] .panel>h2{border-bottom:2px dashed var(--line);padding-bottom:10px}
+[data-estilo=bodegon] h3{border-top:2px dashed var(--line);padding-top:14px;font-size:16px}
+[data-estilo=bodegon] header :is(p,.status),[data-estilo=bodegon] .tab.past{color:#ffe1de}
+[data-estilo=bodegon] .brand svg circle{fill:#fff}
+[data-estilo=bodegon] .brand svg circle+path{stroke:#A81E2B}
+[data-estilo=bodegon] header button:not(.tab,.out){background:#fff;border-color:#fff;color:#A81E2B}
+[data-estilo=bodegon] .tab.on{color:#A81E2B}
+[data-estilo=bodegon] :is(button,input,select){border-radius:3px}
+[data-estilo=bodegon] button{font-weight:700}
+[data-estilo=bodegon] button.pri{color:light-dark(#fff,#2a0d0d)}
+/* Bordes cortados en zigzag, como el papel de la comandera. */
+[data-estilo=bodegon] .panel{border:0;border-radius:0;padding:28px 18px;
+  -webkit-mask:conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/14px 51% repeat-x,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/14px 51% repeat-x;
+  mask:conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/14px 51% repeat-x,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/14px 51% repeat-x}
+[data-estilo=bodegon] #app>.panel>.row{flex-direction:column;align-items:stretch!important;text-align:center}
+[data-estilo=bodegon] #app>.panel>.row>*{flex:none}
+[data-estilo=bodegon] #app>.panel .acts{justify-content:center}
+[data-estilo=bodegon] #app>.panel>.row h2{font-size:26px}
+[data-estilo=bodegon] .big{display:block;border-block:2px dashed var(--line);padding:8px 0;margin-top:16px}
+[data-estilo=bodegon] .big div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;font-size:16px;text-transform:uppercase;color:var(--ink)}
+[data-estilo=bodegon] .big b{font:700 20px/1.5 "Courier Prime","Courier New",monospace}
+[data-estilo=bodegon] .big div:first-child b{font-size:32px}
+[data-estilo=bodegon] .list li{border-top:1px dashed var(--line)}
+[data-estilo=bodegon] .list li:first-child{border-top:0}
+[data-estilo=bodegon] :is(.chip,.fchip,.lg){border-radius:3px}
+[data-estilo=bodegon] :is(.bar,.bar i){border-radius:0}
+[data-estilo=bodegon] .tr{background:none;border:2px dashed var(--line);border-radius:0}
+[data-estilo=bodegon] .allpaid{border-radius:0}
+/* "Pagado" queda como un sello. */
+[data-estilo=bodegon] button.payon{background:none;border:3px double var(--pos);color:var(--pos);text-transform:uppercase;transform:rotate(-3deg)}
+[data-estilo=bodegon] :is(dialog,.toast){border-radius:3px}
+[data-estilo=bodegon] main>.wrap+.wrap .ghost{background:var(--panel);color:var(--ink);border-color:var(--line)}
+[data-estilo=bodegon] main .sub:has(>.priv){color:var(--ink)}
+[data-estilo=bodegon] .priv{background:var(--panel)}
+
+/* ---------- Fiesta: colores plenos, letras grandes y formas redondas ---------- */
+[data-estilo=fiesta]{--dark:#2B0B3F;--bg:light-dark(#f5f0f8,#1b0828);--band:#FFC93C;--panel:light-dark(#fff,#331547);--ink:light-dark(#2B0B3F,#fbf4ff);--mute:light-dark(#67507a,#c9b3d8);--line:light-dark(#ddd0e6,#5b3a72);--acc:light-dark(#2B0B3F,#FFC93C);--pos:light-dark(#007a54,#4fe0ae);--neg:light-dark(#d01556,#ff86ad);--mint:light-dark(#d01556,#ff86ad)}
+[data-estilo=fiesta] body{font-family:Rubik,system-ui,sans-serif;background:light-dark(#FFC93C,#1b0828)}
+[data-estilo=fiesta] :is(h1,h2,h3){font-family:Rubik,system-ui,sans-serif;font-weight:800;letter-spacing:-.02em}
+[data-estilo=fiesta] h2{font-size:27px}
+[data-estilo=fiesta] h3{font-size:19px}
+[data-estilo=fiesta] header{color:var(--dark);color-scheme:light}
+[data-estilo=fiesta] header h1{font-size:clamp(38px,7vw,60px)}
+[data-estilo=fiesta] header :is(p,.status){color:var(--dark)}
+[data-estilo=fiesta] .brand svg path{stroke:#2B0B3F}
+[data-estilo=fiesta] .brand svg circle{fill:#E8246B}
+[data-estilo=fiesta] .brand svg circle+path{stroke:#fff}
+[data-estilo=fiesta] :is(button,input,select){border-radius:99px}
+[data-estilo=fiesta] button{font-weight:700}
+[data-estilo=fiesta] :is(input,select){padding:0 16px;border-width:2px}
+[data-estilo=fiesta] select.cur{padding:0 8px!important}
+[data-estilo=fiesta] .among input[type=checkbox]{padding:0}
+[data-estilo=fiesta] button.pri{color:light-dark(#fff,#2B0B3F);min-height:50px}
+[data-estilo=fiesta] header button:not(.tab,.out){background:var(--dark);border-color:var(--dark);color:#fff}
+[data-estilo=fiesta] header .out{color:var(--dark)!important;border:2px solid var(--dark)}
+[data-estilo=fiesta] .tab{background:#ffffff8c;border-color:transparent;color:var(--dark);padding:7px 18px}
+[data-estilo=fiesta] .tab.on{background:#fff;color:var(--dark);border-color:#fff}
+[data-estilo=fiesta] .tab.past{background:transparent;border:2px dashed var(--dark)}
+[data-estilo=fiesta] .panel{border:0;border-radius:28px;padding:22px 20px}
+/* El total va en un bloque oscuro con el número bien grande. */
+[data-estilo=fiesta] #app>.panel:has(.big){color-scheme:dark;background:light-dark(#2B0B3F,#4a1a66);color:var(--ink)}
+[data-estilo=fiesta] #app>.panel:has(.big) .acts button:not([style]){background:transparent;border-color:#ffffff73;color:#fff}
+[data-estilo=fiesta] #app>.panel>.row h2{font-size:32px}
+[data-estilo=fiesta] .big{margin-top:16px}
+[data-estilo=fiesta] .big b{font:800 clamp(38px,11vw,56px)/1.05 Rubik,system-ui,sans-serif;letter-spacing:-.03em;color:#FFC93C}
+[data-estilo=fiesta] .grid>div+div>.panel:first-child{background:light-dark(#FFD3E2,#5c1c45)}
+[data-estilo=fiesta] .grid>div+div>.panel:first-child :is(.sub,.note,.empty){color:light-dark(#5e3352,#f0c6da)}
+[data-estilo=fiesta] .tr{background:var(--panel);border-radius:22px;padding:14px 16px;font-size:18px}
+[data-estilo=fiesta] .tr .amt{font-size:24px;font-weight:800}
+[data-estilo=fiesta] .allpaid{border-radius:22px}
+[data-estilo=fiesta] .chip{border:0;padding:6px 6px 6px 16px;font-weight:700;color:var(--dark);background:#FFC93C}
+[data-estilo=fiesta] .chip:nth-child(4n+2){background:#FFB3CD}
+[data-estilo=fiesta] .chip:nth-child(4n+3){background:#8FE3C4}
+[data-estilo=fiesta] .chip:nth-child(4n+4){background:#A9D4FF}
+[data-estilo=fiesta] .chip button{color:var(--dark)}
+[data-estilo=fiesta] :is(.bar,.bar i){height:18px;border-radius:9px}
+[data-estilo=fiesta] :is(.amt,.bal b){font-weight:800}
+[data-estilo=fiesta] dialog{border-radius:28px}
+[data-estilo=fiesta] .estilo{border-radius:20px}
+[data-estilo=fiesta] .toast{background:var(--dark);border-radius:99px;padding:12px 20px}
+[data-estilo=fiesta] main>.wrap+.wrap .ghost{color:var(--ink)}
+[data-estilo=fiesta] main .sub:has(>.priv){color:var(--ink)}
+
+/* ---------- ajustes para que entre todo en celulares ---------- */
+:is([data-estilo=bodegon],[data-estilo=fiesta]) .editx{font-weight:400}
+:is([data-estilo=bodegon],[data-estilo=fiesta]) .tr .trb button{padding:0 8px}
+[data-estilo=bodegon] .tr .trb button,[data-estilo=bodegon] .bal .sub{font-size:13px}
