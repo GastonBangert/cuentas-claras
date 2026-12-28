@@ -50,6 +50,8 @@
 [data-estilo=bodegon] button.payon{background:none;border:3px double var(--pos);color:var(--pos);text-transform:uppercase;transform:rotate(-3deg)}
 [data-estilo=bodegon] :is(dialog,.toast){border-radius:3px}
 [data-estilo=bodegon] main>.wrap+.wrap .ghost{background:var(--panel);color:var(--ink);border-color:var(--line)}
+[data-estilo=bodegon] main .sub:has(>.priv){color:var(--ink)}
+[data-estilo=bodegon] .priv{background:var(--panel)}
 
 /* ---------- Fiesta: colores plenos, letras grandes y formas redondas ---------- */
 [data-estilo=fiesta]{--dark:#2B0B3F;--bg:light-dark(#f5f0f8,#1b0828);--band:#FFC93C;--panel:light-dark(#fff,#331547);--ink:light-dark(#2B0B3F,#fbf4ff);--mute:light-dark(#67507a,#c9b3d8);--line:light-dark(#ddd0e6,#5b3a72);--acc:light-dark(#2B0B3F,#FFC93C);--pos:light-dark(#007a54,#4fe0ae);--neg:light-dark(#d01556,#ff86ad);--mint:light-dark(#d01556,#ff86ad)}
@@ -97,6 +99,7 @@
 [data-estilo=fiesta] .estilo{border-radius:20px}
 [data-estilo=fiesta] .toast{background:var(--dark);border-radius:99px;padding:12px 20px}
 [data-estilo=fiesta] main>.wrap+.wrap .ghost{color:var(--ink)}
+[data-estilo=fiesta] main .sub:has(>.priv){color:var(--ink)}
 
 /* ---------- ajustes para que entre todo en celulares ---------- */
 :is([data-estilo=bodegon],[data-estilo=fiesta]) .editx{font-weight:400}
