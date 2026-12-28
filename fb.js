@@ -1,5 +1,5 @@
 // Conexión con Firebase Firestore. Si config.js no tiene datos, la app guarda solo en el navegador.
-import { CONFIG } from './config.js?v=4';
+import { CONFIG } from './config.js?v=5';
 
 const V = '13.4.0';
 if (CONFIG && CONFIG.projectId) {
@@ -11,8 +11,8 @@ if (CONFIG && CONFIG.projectId) {
   // Bloqueo de robots: Firebase solo acepta pedidos que vengan de esta página (si está configurada la clave).
   if (CONFIG.appCheckKey) {
     try {
-      const { initializeAppCheck, ReCaptchaV3Provider } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app-check.js`);
-      initializeAppCheck(app, { provider: new ReCaptchaV3Provider(CONFIG.appCheckKey), isTokenAutoRefreshEnabled: true });
+      const { initializeAppCheck, ReCaptchaEnterpriseProvider } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app-check.js`);
+      initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(CONFIG.appCheckKey), isTokenAutoRefreshEnabled: true });
     } catch (e) { console.error('No se pudo activar App Check', e); }
   }
   let db;
