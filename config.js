@@ -7,5 +7,5 @@ export const CONFIG = {
   messagingSenderId: "571918528616",
   appId: "1:571918528616:web:397c50143484bbd79c4bdd",
   // Clave web de reCAPTCHA Enterprise (Google Cloud, basada en puntuación) para App Check (bloqueo de robots). Vacía = desactivado.
-  appCheckKey: ""
+  appCheckKey: "6Ld0jlIuAAAAAOgg5rsUnhYiSbq_83LbJGZfpMoz"
 };
