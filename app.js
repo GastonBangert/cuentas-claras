@@ -278,6 +278,29 @@ function renderSaldos(){
 
 const byIdName=(m,id)=>m.members.find(p=>p.id===id)?.name||'—';
 
+/* ---------- orden de los gastos ---------- */
+// Es solo cómo se ven en este dispositivo: no cambia la juntada ni lo que ven los demás.
+// Cada orden parte de "más nuevos primero", así que los empates quedan con lo último arriba.
+const byVal=(m,s)=>(a,b)=>{const x=val(m,a),y=val(m,b);return !(x>0)||!(y>0)?(y>0)-(x>0):s*(x-y)};   // sin cotización, al final
+const payerName=(m,x)=>byIdName(m,x.payer);
+const ORD={
+  nuevos:['Más nuevos primero',(m,l)=>l],
+  viejos:['Más viejos primero',(m,l)=>l.reverse()],
+  mayor:['Mayor monto primero',(m,l)=>l.sort(byVal(m,-1))],
+  menor:['Menor monto primero',(m,l)=>l.sort(byVal(m,1))],
+  pago:['Por quién pagó',(m,l)=>l.sort((a,b)=>payerName(m,a).localeCompare(payerName(m,b),'es')||a.payer.localeCompare(b.payer))],
+  cat:['Por categoría',(m,l)=>{const i=x=>CATS.indexOf(catInfo(catOf(x)));return l.sort((a,b)=>i(a)-i(b))}]
+};
+let ordMem='nuevos';   // por si el navegador no deja guardar
+const getOrd=()=>{let o=null;try{o=localStorage.getItem('cc-orden')}catch(e){}o=o||ordMem;return Object.hasOwn(ORD,o)?o:'nuevos'};
+const setOrd=o=>{ordMem=o;try{localStorage.setItem('cc-orden',o)}catch(e){}};
+function expList(m){
+  const ro=!!m.closed||!canEdit(m);
+  return ORD[getOrd()][1](m,m.expenses.slice().reverse()).map(x=>{
+    const inner=`<span title="${esc(catInfo(catOf(x))[2])}">${catInfo(catOf(x))[1]}</span> <b>${esc(byIdName(m,x.payer))}</b> ${x.desc?'· '+esc(x.desc):''}<div class="sub">${esc(amongText(m,x))}</div>`;
+    return `<li>${ro?`<div class="grow">${inner}</div>`:`<button class="editx" title="Editar gasto" data-editexp="${esc(x.id)}">${inner}</button>`}<span class="amt"${x.cur&&x.cur!=='ARS'?' style="white-space:normal;text-align:right"':''}>${esc(xAmt(m,x))}</span>${ro?'':`<button class="ghost" aria-label="Borrar gasto" data-delexp="${esc(x.id)}">✕</button>`}</li>`}).join('')||'<li class="empty">Nadie cargó gastos todavía.</li>';
+}
+
 /* ---------- render ---------- */
 function render(){
   const all=Object.values(meets).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.created||0)-(a.created||0));
@@ -323,10 +346,8 @@ function render(){
       <div class="panel">
         <h2>Gastos</h2>
         ${ro?'':m.members.length?`<form id="addExp">${expFields(m,null,'exp')}<button class="pri" style="margin-top:12px;width:100%">Cargar gasto</button></form>`:'<p class="empty">Primero sumá a los amigos.</p>'}
-        <h3>Cargados</h3>
-        <ul class="list">${m.expenses.slice().reverse().map(x=>{
-          const inner=`<span title="${esc(catInfo(catOf(x))[2])}">${catInfo(catOf(x))[1]}</span> <b>${esc(byId[x.payer]||'—')}</b> ${x.desc?'· '+esc(x.desc):''}<div class="sub">${esc(amongText(m,x))}</div>`;
-          return `<li>${ro?`<div class="grow">${inner}</div>`:`<button class="editx" title="Editar gasto" data-editexp="${esc(x.id)}">${inner}</button>`}<span class="amt"${x.cur&&x.cur!=='ARS'?' style="white-space:normal;text-align:right"':''}>${esc(xAmt(m,x))}</span>${ro?'':`<button class="ghost" aria-label="Borrar gasto" data-delexp="${esc(x.id)}">✕</button>`}</li>`}).join('')||'<li class="empty">Nadie cargó gastos todavía.</li>'}</ul>
+        <div class="exphead"><h3>Cargados</h3>${m.expenses.length>1?`<select id="expOrd" aria-label="Ordenar los gastos">${Object.entries(ORD).map(([k,o])=>`<option value="${k}"${k===getOrd()?' selected':''}>${o[0]}</option>`).join('')}</select>`:''}</div>
+        <ul class="list" id="expList">${expList(m)}</ul>
       </div>
     </div>
     <div style="display:grid;gap:16px;align-content:start">
@@ -538,6 +559,8 @@ document.addEventListener('input',e=>{
   if(e.target.classList.contains('amtin')||e.target.classList.contains('ratein'))amtHint(e.target.closest('form'));
 });
 document.addEventListener('change',e=>{
+  // Se rehace solo la lista, para no perder un gasto a medio escribir en el formulario.
+  if(e.target.id==='expOrd'){setOrd(e.target.value);const m=ordered(meets[cur]);if(m)$('expList').innerHTML=expList(m);return}
   if(e.target.id==='yo'&&cur){try{e.target.value?localStorage.setItem(yoKey(cur),e.target.value):localStorage.removeItem(yoKey(cur))}catch(x){}toast(e.target.value?'Listo, tus cambios quedan con tu nombre':'Ok');return}
   const f=e.target.closest('form');
   if(e.target.classList.contains('cur')){const c=e.target.value,box=f.querySelector('.ratebox');box.hidden=c==='ARS';box.querySelector('.curlbl').textContent=c;
