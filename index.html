@@ -79,7 +79,8 @@ h3{font-size:17px;margin:18px 0 8px}
 .tr.paid{opacity:.75}.tr.paid .amt{text-decoration:line-through;color:var(--mute)}
 .tr .ali{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
 .tr .ali b{color:var(--ink);overflow-wrap:anywhere}
-.tr .trb{flex-basis:100%;display:flex;gap:8px}
+.tr .trb{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px}
+button:disabled{opacity:.5;cursor:default}
 .tr button{min-height:38px;font-size:14px;padding:0 12px}
 button.payon{background:var(--pos);border-color:var(--pos);color:light-dark(#fff,#06281d);font-weight:700}
 .allpaid{background:color-mix(in srgb,var(--mint) 15%,transparent);border-radius:12px;padding:12px 14px;margin:6px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
@@ -126,7 +127,7 @@ header .out{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 <script type="module" src="fb.js?v=8"></script>
 </body>
 </html>

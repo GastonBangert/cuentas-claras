@@ -67,6 +67,8 @@ const okMember=p=>p&&okId(p.id)&&okStr(p.name,60)&&p.name.trim()&&(p.alias==null
 const okExpense=x=>x&&okId(x.id)&&okId(x.payer)&&okNum(x.amount)&&x.amount>0&&(x.desc==null||okStr(x.desc,200))&&(x.among==null||Array.isArray(x.among)&&x.among.every(okId))
   &&(x.cur==null||Object.hasOwn(CUR,x.cur))&&(x.cat==null||okStr(x.cat,20))&&okNums(x.w)&&okNums(x.fx)&&(x.t==null||okNum(x.t));
 const okPayment=y=>y&&okId(y.id)&&okId(y.from)&&okId(y.to)&&okNum(y.amount)&&y.amount>0;
+// Transferencias elegidas a mano (quién le paga a quién).
+const okPlan=v=>v&&typeof v==='object'&&Array.isArray(v.tr)&&v.tr.length<=500&&v.tr.every(okPayment);
 const okLog=l=>l&&okStr(l.msg,500)&&okStr(l.a,20)&&okStr(l.who,60)&&okNum(l.t);
 function clean(id,d){
   if(!d||typeof d!=='object')return null;
@@ -74,7 +76,7 @@ function clean(id,d){
   const rates={};if(d.rates&&typeof d.rates==='object')for(const c of Object.keys(CUR))if(okNum(d.rates[c])&&d.rates[c]>0)rates[c]=d.rates[c];
   return{...d,id,name:okStr(d.name,100)&&d.name.trim()?d.name:'Juntada',date:typeof d.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)?d.date:'',
     members:arr(d.members,okMember),expenses:arr(d.expenses,okExpense),payments:arr(d.payments,okPayment),settled:arr(d.settled,v=>okStr(v,200)),log:arr(d.log,okLog),trashE:arr(d.trashE,okExpense),trashM:arr(d.trashM,okMember),trashP:arr(d.trashP,okPayment),prot:d.prot===true,
-    ...(Object.keys(rates).length||d.rates?{rates}:{}),closed:okNum(d.closed)?d.closed:null};
+    ...(Object.keys(rates).length||d.rates?{rates}:{}),closed:okNum(d.closed)?d.closed:null,plan:okPlan(d.plan)?d.plan:null};
 }
 
 /* ---------- storage ---------- */
@@ -114,7 +116,7 @@ const yoKey=id=>'cc-yo-'+id;
 function whoAmI(m){try{const id=localStorage.getItem(yoKey(m.id));return m.members.find(p=>p.id===id)?.name||''}catch(e){return ''}}
 /* Guardado sin pisar a otros: en vez de reemplazar la juntada entera, se mandan solo los cambios
    (qué renglones se sacan y cuáles se agregan). Así, si dos personas cargan a la vez, quedan las dos cargas. */
-const LISTS=['members','expenses','settled','payments','log','trashE','trashM','trashP'],FIELDS=['name','date','closed','rates'];
+const LISTS=['members','expenses','settled','payments','log','trashE','trashM','trashP'],FIELDS=['name','date','closed','rates','plan'];
 const TRASH={expenses:'trashE',members:'trashM',payments:'trashP'};
 const sj=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,y)=>(o[y]=x[y],o),{}):x);
 const plain=v=>JSON.parse(JSON.stringify(v));
@@ -183,13 +185,62 @@ function compute(m){
   const cr=net.filter(n=>n.net>0.009).map(n=>({...n,r:n.net})).sort((a,b)=>b.r-a.r);
   const de=net.filter(n=>n.net<-0.009).map(n=>({...n,r:-n.net})).sort((a,b)=>b.r-a.r);
   const tr=[];let i=0,j=0;
+  // Si alguien cambió a mano quién le paga a quién, vale eso mientras deje a todos a mano. Si cambiaron las cuentas, se vuelve a sugerir.
+  const paidIds=new Set((m.payments||[]).map(y=>y.mid).filter(Boolean)),pend=(m.plan?m.plan.tr:[]).filter(y=>!paidIds.has(y.id));
+  const left=Object.fromEntries(net.map(n=>[n.id,n.net]));
+  const usable=pend.length>0&&pend.every(y=>{if(!(y.from in left&&y.to in left)||y.from===y.to)return false;left[y.from]+=y.amount;left[y.to]-=y.amount;return true})
+    &&Object.values(left).every(v=>Math.abs(v)<0.01*(net.length+1));
+  if(usable){const nm=Object.fromEntries(net.map(n=>[n.id,n.name]));
+    return{total,net,cats,missing,plan:'on',tr:pend.map(y=>({from:nm[y.from],to:nm[y.to],fromId:y.from,toId:y.to,amount:y.amount,key:y.from+'>'+y.to+':'+y.amount,pid:y.id,h:!!y.h}))}}
   while(i<de.length&&j<cr.length){
     const a=Math.min(de[i].r,cr[j].r);
     if(a>0.009){const amount=Math.round(a*100)/100;tr.push({from:de[i].name,to:cr[j].name,fromId:de[i].id,toId:cr[j].id,amount,key:de[i].id+'>'+cr[j].id+':'+amount})}
     de[i].r-=a;cr[j].r-=a;
     if(de[i].r<0.01)i++;if(cr[j].r<0.01)j++;
   }
-  return{total,net,tr,cats,missing};
+  return{total,net,tr,cats,missing,plan:pend.length?'off':null};
+}
+
+/* ---------- cambiar quién le paga a quién ---------- */
+// Cambia una transferencia y acomoda las demás para que todos sigan quedando a mano.
+// Las que ya se eligieron a mano o se marcaron pagadas no se tocan. Devuelve {tr} o {err}.
+function rearrange(m,key,from,to){
+  const cur=compute(m).tr,t=cur.find(y=>y.key===key),paid=y=>(m.settled||[]).includes(y.key);
+  if(!t)return{err:'Esa transferencia ya cambió. Probá de nuevo.'};
+  if(from===to)return{err:'Elegí dos personas distintas.'};
+  const c2=n=>Math.round(n*100)/100,free=y=>!y.h&&!paid(y),A=t.fromId,B=t.toId,X=t.amount;
+  let ed=cur.filter(y=>y!==t).map(y=>({...y}));const add=(f,g,a)=>{if(f!==g&&a>0.009)ed.push({fromId:f,toId:g,amount:c2(a)})};
+  // "to" recibe de más: lo que iban a pagarle otros va para B y, si falta, "to" le pasa el resto.
+  if(to!==B){let l=X;for(const y of ed.slice())if(l>0.009&&y.toId===to&&y.fromId!==from&&free(y)){const k=Math.min(l,y.amount);y.amount=c2(y.amount-k);l=c2(l-k);add(y.fromId,B,k)}add(to,B,l)}
+  // "from" paga de más: A se hace cargo de lo que "from" iba a pagarles a otros y, si falta, le devuelve el resto.
+  if(from!==A){let l=X;for(const y of ed.slice())if(l>0.009&&y.fromId===from&&y.toId!==to&&free(y)){const k=Math.min(l,y.amount);y.amount=c2(y.amount-k);l=c2(l-k);add(A,y.toId,k)}add(A,from,l)}
+  ed=[{fromId:from,toId:to,amount:X,h:true},...ed.filter(y=>y.amount>0.009)];
+  const by=new Map();for(const y of ed){const k=y.fromId+'>'+y.toId,p=by.get(k);if(p){if(paid(p)||paid(y))return{err:'Esa transferencia ya está marcada como pagada. Desmarcala primero.'};p.amount=c2(p.amount+y.amount);p.h=p.h||y.h}else by.set(k,{...y})}
+  const tr=[...by.values()],nm=id=>byIdName(m,id);
+  // Si la plata termina volviendo a quien la puso, ese cambio no tiene sentido.
+  const seen=new Set(),go=id=>id===from||!seen.has(id)&&(seen.add(id),tr.some(y=>y.fromId===id&&go(y.toId)));
+  if(go(to))return{err:`Así la plata daría vueltas y volvería a ${nm(from)}. Probá con otra persona.`};
+  return{t,tr:tr.map(y=>{const k=y.fromId+'>'+y.toId+':'+y.amount,o=cur.find(z=>z.key===k);return{id:o&&o.pid||uid(),from:y.fromId,to:y.toId,amount:y.amount,...(y.h?{h:true}:{})}})};
+}
+// Lo que se guarda: null si coincide con lo sugerido. Las ya pagadas se conservan para poder deshacer esos pagos.
+function planOf(m,tr){
+  const paid=new Set((m.payments||[]).map(y=>y.mid).filter(Boolean)),old=(m.plan?m.plan.tr:[]).filter(y=>paid.has(y.id));
+  const ks=a=>a.map(y=>y.from+'>'+y.to+':'+y.amount).sort().join(),sug=compute({...m,plan:null}).tr.map(y=>({from:y.fromId,to:y.toId,amount:y.amount}));
+  return !old.length&&ks(tr)===ks(sug)?null:{tr:[...old,...tr]};
+}
+// Pago de una transferencia; "mid" la une con la elegida a mano, si lo era.
+const payFor=t=>({id:uid(),from:t.fromId,to:t.toId,amount:t.amount,t:Date.now(),...(t.pid?{mid:t.pid}:{})});
+// Al deshacer un pago que no era del arreglo a mano, esa transferencia se suma al arreglo para no perderlo.
+function undoPay(m,y){
+  const payments=m.payments.filter(z=>z.id!==y.id),keep=compute(m).plan==='on'&&!m.plan.tr.some(z=>z.id===y.mid);
+  return{...m,payments,...(keep?{plan:{tr:[...m.plan.tr,{id:uid(),from:y.from,to:y.to,amount:y.amount}]}}:{})};
+}
+function changePreview(f,m){
+  const box=f.querySelector('.chprev'),g=n=>f.querySelector(`[name="${n}"]`).value,key=f.querySelector('[name=key]').value,nm=id=>esc(byIdName(m,id));
+  const same=key.startsWith(g('from')+'>'+g('to')+':'),r=same?null:rearrange(m,key,g('from'),g('to')),before=new Set(compute(m).tr.map(y=>y.key));
+  f.querySelector('button[value=ok]').disabled=same||!!r.err;
+  box.innerHTML=same?'<p class="note">Elegí otra persona y te mostramos cómo quedan las transferencias.</p>':r.err?`<p class="sub neg">${esc(r.err)}</p>`
+    :`<h3>Así quedarían</h3><ul class="list">${r.tr.map(y=>`<li><span class="grow">${nm(y.from)} → ${nm(y.to)}${before.has(y.from+'>'+y.to+':'+y.amount)?'':' <span class="badge">cambia</span>'}</span><span class="amt">${fmt(y.amount)}</span></li>`).join('')}</ul><p class="note">Todos siguen quedando a mano.</p>`;
 }
 
 // "entre todos" / "entre Ana, Beto (2 partes)" / "entre Ana ($ 8.000), Beto"
@@ -355,10 +406,10 @@ function render(){
         <h2>Para quedar a mano</h2>
         ${(r.tr.length?r.tr.every(t=>(m.settled||[]).includes(t.key)):(m.payments||[]).length>0)&&!ro?`<div class="allpaid"><span><b>¡Todas las transferencias están pagadas!</b></span><button class="done" data-act="finish">Finalizar</button></div>`:''}
         ${r.tr.length?r.tr.map(t=>{const pd=(m.settled||[]).includes(t.key);
-          return `<div class="tr${pd?' paid':''}"><b>${esc(t.from)}</b><span class="arrow">→</span><b>${esc(t.to)}</b><span class="amt">${fmt(t.amount)}</span><div class="trb">${ro?(pd?'<span class="badge">✓ Pagado</span>':''):`<button class="${pd?'payon':'done'}" data-paytr="${esc(t.key)}">${pd?'✓ Pagado':'Marcar pagado'}</button>${pd?'':`<button data-askpay="${esc(t.key)}">Pedir por WhatsApp</button>`}`}</div></div>`}).join(''):`<p class="empty">${r.total?'¡Están todos a mano! 🙌':'Cuando haya gastos, acá aparecen las transferencias.'}</p>`}
+          return `<div class="tr${pd?' paid':''}"><b>${esc(t.from)}</b><span class="arrow">→</span><b>${esc(t.to)}</b><span class="amt">${fmt(t.amount)}</span><div class="trb">${ro?(pd?'<span class="badge">✓ Pagado</span>':''):`<button class="${pd?'payon':'done'}" data-paytr="${esc(t.key)}">${pd?'✓ Pagado':'Marcar pagado'}</button>${pd?'':`<button data-askpay="${esc(t.key)}">Pedir por WhatsApp</button>${m.members.length>2?`<button data-chtr="${esc(t.key)}" aria-label="Cambiar quién paga: ${esc(t.from)} a ${esc(t.to)}">Cambiar</button>`:''}`}`}</div></div>`}).join(''):`<p class="empty">${r.total?'¡Están todos a mano! 🙌':'Cuando haya gastos, acá aparecen las transferencias.'}</p>`}
         ${(m.payments||[]).length?`<h3>Pagos hechos</h3><ul class="list">${m.payments.map(y=>`<li><span class="badge">✓</span><span class="grow">${esc(byId[y.from]||'—')} → ${esc(byId[y.to]||'—')}</span><span class="amt">${fmt(y.amount)}</span>${ro?'':`<button class="ghost" data-unpay="${esc(y.id)}" title="Deshacer este pago">Deshacer</button>`}</li>`).join('')}</ul>`:''}
         ${r.total?'<div class="row" style="margin-top:6px"><button data-act="copy">Copiar resumen</button><button data-act="sharesum">Compartir por WhatsApp</button></div>':''}
-        <p class="note">Se calcula con la menor cantidad de transferencias posible.</p>
+        ${r.plan?`<p class="note">${r.plan==='on'?'Cambiaron a mano quién le paga a quién.':'Habían cambiado a mano quién le paga a quién, pero después cambiaron las cuentas: esto es lo que sugerimos ahora.'}</p>${ro?'':`<button data-act="unplan">${r.plan==='on'?'Volver a lo sugerido':'Entendido'}</button>`}`:'<p class="note">Se calcula con la menor cantidad de transferencias posible.</p>'}
       </div>
       <div class="panel">
         <h2>Saldo de cada uno</h2>
@@ -448,7 +499,7 @@ document.addEventListener('click',e=>{
     if(t.dataset.askfriend)return share(`¡Hola ${e.name}! 👋 Sumando nuestras juntadas te toca transferirme *${fmt(e.net)}*:\n`+e.items.map(x=>`• ${x.m.name}: ${x.amt>0?'me debés':'te debo'} ${fmt(Math.abs(x.amt))}`).join('\n'));
     return ask({title:'¿Ya quedaron a mano con '+e.name+'?',ok:'Marcar todo pagado',html:`<p class="sub">Se marcan como pagadas estas transferencias en cada juntada:</p><ul class="list">${e.items.map(x=>`<li><span class="grow">${esc(x.m.name)}: ${esc(x.t.from)} → ${esc(x.t.to)}</span><span class="amt">${fmt(x.t.amount)}</span></li>`).join('')}</ul>`},()=>{
       let skip=0;for(const x of e.items){const mm=meets[x.m.id];if(!mm)continue;if(!canEdit(mm)){skip++;continue}const tt=compute(mm).tr.find(y=>y.key===x.t.key);if(!tt)continue;
-        save({...mm,payments:[...(mm.payments||[]),{id:uid(),from:tt.fromId,to:tt.toId,amount:tt.amount,t:Date.now()}]},'alta','Marcó como pagada la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount)+' (desde Saldo con amigos)')}
+        save({...mm,payments:[...(mm.payments||[]),payFor(tt)]},'alta','Marcó como pagada la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount)+' (desde Saldo con amigos)')}
       view='saldos';render();toast(skip?'Hay '+skip+' juntada(s) que son solo para ver: marcalo ahí quien tenga el link para editar':'Listo, quedaron a mano con '+e.name)})}
   if(t.dataset.act==='transfer'){const ids=mine.filter(id=>meets[id]);
     if(!ids.length)return ask({title:'Todavía no tenés juntadas',ok:'Entendido',cancel:false,html:'<p class="sub">Cuando crees o abras una juntada, desde acá vas a poder pasarlas a otro celular o computadora.</p>'},()=>{});
@@ -491,8 +542,15 @@ document.addEventListener('click',e=>{
   if(t.dataset.paytr){const k=t.dataset.paytr,tt=compute(m).tr.find(y=>y.key===k);
     if((m.settled||[]).includes(k))return save({...m,settled:m.settled.filter(x=>x!==k)},'modificación','Desmarcó como pagada la transferencia '+(tt?tt.from+' → '+tt.to+' '+fmt(tt.amount):''));   // marcas viejas
     if(!tt)return;
-    return save({...m,payments:[...(m.payments||[]),{id:uid(),from:tt.fromId,to:tt.toId,amount:tt.amount,t:Date.now()}]},'alta','Marcó como pagada la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount));
+    return save({...m,payments:[...(m.payments||[]),payFor(tt)]},'alta','Marcó como pagada la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount));
   }
+  if(t.dataset.act==='unplan'){const on=compute(m).plan==='on';return on?save({...m,plan:null},'modificación','Volvió a las transferencias sugeridas'):save({...m,plan:null})}
+  if(t.dataset.chtr){const tt=compute(m).tr.find(y=>y.key===t.dataset.chtr);if(!tt)return;
+    const op=id=>m.members.map(p=>`<option value="${esc(p.id)}"${p.id===id?' selected':''}>${esc(p.name)}</option>`).join('');
+    ask({title:'¿Quién le paga a quién?',ok:'Guardar',html:`<input type="hidden" name="key" value="${esc(tt.key)}"><p class="sub">${esc(tt.from)} → ${esc(tt.to)}: <b>${fmt(tt.amount)}</b></p><div class="row"><div><label for="chFrom">Paga</label><select id="chFrom" name="from" class="chsel">${op(tt.fromId)}</select></div><div><label for="chTo">Le paga a</label><select id="chTo" name="to" class="chsel">${op(tt.toId)}</select></div></div><div class="chprev" aria-live="polite"></div>`},fd=>{
+      const mm=ordered(meets[m.id]);if(!mm)return;const f=String(fd.get('from')),g=String(fd.get('to')),r=rearrange(mm,tt.key,f,g);if(r.err)return toast(r.err);
+      save({...mm,plan:planOf(mm,r.tr)},'modificación','Cambió la transferencia '+tt.from+' → '+tt.to+' '+fmt(tt.amount)+' por '+byIdName(mm,f)+' → '+byIdName(mm,g));toast('Listo, transferencias cambiadas')});
+    return changePreview($('dlgForm'),m)}
   if(t.dataset.askpay){const tt=compute(m).tr.find(y=>y.key===t.dataset.askpay);if(!tt)return;
     return share(`¡Hola ${tt.from}! 👋 De "${m.name}" te toca transferirle *${fmt(tt.amount)}* a ${tt.to}\nCuando lo hagas, marcalo como pagado acá 👉 ${invLink(m.id)}`)}
   if(t.dataset.restore){const [k,id]=t.dataset.restore.split(':');const pick=a=>[...(a||[])].reverse().find(x=>x.id===id);
@@ -502,7 +560,7 @@ document.addEventListener('click',e=>{
     if(k==='p'){const y=pick(m.trashP);if(!y||(m.payments||[]).some(z=>z.id===id))return;return save({...m,payments:[...(m.payments||[]),y]},'alta','Recuperó un pago de la papelera')}
     return}
   if(t.dataset.unpay){const y=(m.payments||[]).find(z=>z.id===t.dataset.unpay);if(!y)return;const nm=id=>m.members.find(p=>p.id===id)?.name||'—';
-    return ask({title:'¿Deshacer este pago?',ok:'Deshacer',html:`<p class="sub">${esc(nm(y.from))} → ${esc(nm(y.to))}: ${fmt(y.amount)}. La transferencia vuelve a aparecer como pendiente.</p>`},()=>save({...m,payments:m.payments.filter(z=>z.id!==y.id)},'eliminación','Deshizo el pago '+nm(y.from)+' → '+nm(y.to)+' '+fmt(y.amount)));
+    return ask({title:'¿Deshacer este pago?',ok:'Deshacer',html:`<p class="sub">${esc(nm(y.from))} → ${esc(nm(y.to))}: ${fmt(y.amount)}. La transferencia vuelve a aparecer como pendiente.</p>`},()=>save(undoPay(m,y),'eliminación','Deshizo el pago '+nm(y.from)+' → '+nm(y.to)+' '+fmt(y.amount)));
   }
   if(t.dataset.editmem){const p=m.members.find(x=>x.id===t.dataset.editmem);if(!p)return;
     return ask({title:'Editar integrante',ok:'Guardar',html:`<label for="em">Nombre</label><input id="em" name="name" maxlength="40" required value="${esc(p.name)}">`},fd=>{
@@ -563,6 +621,7 @@ document.addEventListener('change',e=>{
   if(e.target.id==='expOrd'){setOrd(e.target.value);const m=ordered(meets[cur]);if(m)$('expList').innerHTML=expList(m);return}
   if(e.target.id==='yo'&&cur){try{e.target.value?localStorage.setItem(yoKey(cur),e.target.value):localStorage.removeItem(yoKey(cur))}catch(x){}toast(e.target.value?'Listo, tus cambios quedan con tu nombre':'Ok');return}
   const f=e.target.closest('form');
+  if(e.target.classList.contains('chsel')){const m=ordered(meets[cur]);if(m)changePreview(f,m);return}
   if(e.target.classList.contains('cur')){const c=e.target.value,box=f.querySelector('.ratebox');box.hidden=c==='ARS';box.querySelector('.curlbl').textContent=c;
     const r=(meets[cur]?.rates||{})[c];box.querySelector('[name=rate]').value=r?fmt(r).slice(2):'';amtHint(f);return}
   if(e.target.classList.contains('smode')){const v=e.target.value;f.querySelectorAll('.parts').forEach(i=>i.hidden=i.classList.contains('fix')?v!=='fx':v!=='w');f.querySelector('.fxnote').hidden=v!=='fx';return}
